@@ -23,6 +23,8 @@ export const POSES = {
   yukidaruma: { y: 46,  lean: 0,   head: 0,   uaL: 60,  faL: -110, uaR: -60, faR: 110, thL: 80,  shL: -150, thR: -80, shR: 150, face: "squint" },
   // トナカイの つの
   tonakai:    { y: 0,   lean: 0,   head: 0,   uaL: 150, faL: 75,  uaR: -150, faR: -75, thL: 10,  shL: 0,    thR: -10, shR: 0,   face: "smile", antlers: true },
+  // くるっと まわる（りょうてを ひろげて その場で 1かいてん）
+  kurutto:    { y: -10, lean: 0,   head: 0,   uaL: 115, faL: -25, uaR: -115, faR: 25,  thL: 4,   shL: 0,    thR: -4,  shR: 0,   face: "laugh", spin: true },
   // あたまの うえで パチパチ
   pachi:      { y: -8,  lean: 0,   head: 0,   uaL: 160, faL: 42,  uaR: -160, faR: -42, thL: 4,   shL: 0,    thR: -4,  shR: 0,   face: "laugh" },
   // ハ…ハ…（くしゃみの まえ）
@@ -42,6 +44,7 @@ export const POSE_LOOK = {
   yukidaruma: { icon: "☃️", color: "#e8f6ff" },
   tonakai:    { icon: "🦌", color: "#c98a4b" },
   pachi:      { icon: "👏", color: "#ffd86b" },
+  kurutto:    { icon: "🔄", color: "#7be0a3" },
   haa:        { icon: "😮", color: "#bfe6ff" },
   sneeze:     { icon: "🤧", color: "#bfe6ff" }
 };
@@ -49,7 +52,7 @@ export const POSE_LOOK = {
 export const POSE_NAMES = {
   banzai: "ばんざい！", disco: "ディスコ！", flamingo: "フラミンゴ！", hohoho: "ホッホッホー！",
   kenken: "ケンケン！", robot: "ロボット！", pachi: "パチパチ！", yukidaruma: "ゆきだるま…",
-  hoshi: "ほし！", tonakai: "トナカイ！", haa: "ハ…", sneeze: "ハックション！", idle: ""
+  hoshi: "ほし！", tonakai: "トナカイ！", kurutto: "くるっと！", haa: "ハ…", sneeze: "ハックション！", idle: ""
 };
 
 const NUM_KEYS = ["y", "lean", "head", "uaL", "faL", "uaR", "faR", "thL", "shL", "thR", "shR"];
@@ -164,6 +167,14 @@ export class SantaRig {
         const b = (now - this.bobT) / 220;
         if (b < 1) bob = Math.sin(b * Math.PI) * (this.bobAmp || 7); else this.bobT = -1;
       }
+      // くるっと：よこはばを 1→−1→1 に かえて まわって みえるように
+      let sx = 1;
+      if (this.spinT > 0) {
+        const k = (now - this.spinT) / 560;
+        if (k < 1) { sx = Math.cos(k * Math.PI * 2); if (Math.abs(sx) < 0.06) sx = sx < 0 ? -0.06 : 0.06; }
+        else this.spinT = 0;
+      }
+      this.sx = sx;
       this.render(this.cur, bob);
       requestAnimationFrame(loop);
     };
@@ -179,10 +190,13 @@ export class SantaRig {
     this.setFace(p.face || "smile");
     this.el.antlers.style.display = p.antlers ? "" : "none";
     this.el.sneezeFx.style.display = name === "sneeze" ? "" : "none";
+    if (p.spin) this.spinT = performance.now();
     this.name = name;
   }
 
   bob() { if (this.name === "idle" || !this.name) { this.bobAmp = 7; this.bobT = performance.now(); } }
+  // 「1・2」の じゅんび（ひざを まげて はずむ）
+  prep() { this.bobAmp = -10; this.bobT = performance.now(); }
   // ポーズを きめた しゅんかんの おおきな ピョン
   hop() { this.bobAmp = 16; this.bobT = performance.now(); }
 
@@ -197,7 +211,7 @@ export class SantaRig {
 
   render(p, bob) {
     const r = (v) => v.toFixed(1);
-    this.el.root.setAttribute("transform", `translate(120 ${r(190 + p.y - bob)}) rotate(${r(p.lean)})`);
+    this.el.root.setAttribute("transform", `translate(120 ${r(190 + p.y - bob)}) rotate(${r(p.lean)}) scale(${(this.sx ?? 1).toFixed(3)} 1)`);
     this.el.head.setAttribute("transform", `translate(0 -112) rotate(${r(p.head)})`);
     this.el.legL.setAttribute("transform", `translate(-18 0) rotate(${r(p.thL)})`);
     this.el.legLShin.setAttribute("transform", `translate(0 40) rotate(${r(p.shL)})`);

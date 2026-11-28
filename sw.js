@@ -3,7 +3,7 @@
 //  ★ config.js やコードを変えたら、CACHE_VERSION を1つ上げてデプロイ ★
 //  （ぜんぶの ファイルが この ばんごうで いっしょに 入れかわる）
 // =============================================================
-const CACHE_VERSION = "v9";
+const CACHE_VERSION = "v12";
 const CACHE_NAME = `santa-mission-${CACHE_VERSION}`;
 
 const ASSETS = [
@@ -20,7 +20,8 @@ const ASSETS = [
   "./js/santa-rig.js",
   "./js/posegame.js",
   "./icons/icon-192.png",
-  "./icons/icon-512.png"
+  "./icons/icon-512.png",
+  "./assets/manemane.mp3"
 ];
 
 self.addEventListener("install", event => {

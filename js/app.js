@@ -3,7 +3,7 @@
 // =============================================================
 import { CONFIG } from "../config.js";
 import * as store from "./storage.js";
-import { sfx, unlockAudio, getCtx, decodeBlob } from "./audio.js";
+import { sfx, unlockAudio, getCtx } from "./audio.js";
 import { SantaRig, POSE_NAMES, POSE_LOOK } from "./santa-rig.js";
 import { compileSet, createSynth, grooveBar, cakeSVG, DECO_COUNT } from "./posegame.js";
 import { startCamera, stopCamera } from "./camera.js";
@@ -525,7 +525,7 @@ function screen3(el) {
 //  画面4  サンタからの ビデオでんわ ＆「まねまねポーズ クリスマスケーキ」
 //  （カメラは つかわない。がめん いっぱいに サンタを おおきく）
 // =============================================================
-const POSE_PITCH = { banzai: 1, pachi: 1.12, disco: 1.25, flamingo: 0.9, hohoho: 0.8, kenken: 1.18, robot: 1.05, yukidaruma: 0.75, hoshi: 1.33, tonakai: 0.95, haa: 1.1 };
+const POSE_PITCH = { kurutto: 1.2, banzai: 1, pachi: 1.12, disco: 1.25, flamingo: 0.9, hohoho: 0.8, kenken: 1.18, robot: 1.05, yukidaruma: 0.75, hoshi: 1.33, tonakai: 0.95, haa: 1.1 };
 
 function screen4(el) {
   const G = CONFIG.poseGame;
@@ -559,6 +559,8 @@ function screen4(el) {
               <div class="pg-santa" id="pgSanta"></div>
               <div class="pg-posename" id="pgPoseName"></div>
               <div class="pg-next hidden" id="pgNext"></div>
+              <div class="pg-tick-num hidden" id="pgTick"></div>
+              <div class="pg-keep hidden" id="pgKeep">キープ！</div>
               <div class="pg-count hidden" id="pgCount"></div>
               <div class="pg-tame hidden" id="pgTame">ためて〜〜…</div>
               <div class="pg-fake hidden" id="pgFake"></div>
@@ -606,6 +608,18 @@ function screen4(el) {
   let alive = true;
   let ringTimer = null, raf = null, synth = null, rig = null;
   let phase = "ring", decoCount = 0;
+  let poseMusic = null, stopPoseMusic = () => {};
+  // まねまねポーズの 曲を さきに よみこんでおく
+  (async () => {
+    try {
+      const url = G.music && G.music.file;
+      if (!url) return;
+      const res = await fetch(url);
+      const buf = await res.arrayBuffer();
+      const c = getCtx();
+      poseMusic = await new Promise((ok, ng) => { const pr = c.decodeAudioData(buf, ok, ng); if (pr && pr.then) pr.then(ok, ng); });
+    } catch (e) { console.warn("pose music", e); poseMusic = null; }
+  })();
   const show = (id, on = true) => $("#" + id, el).classList.toggle("hidden", !on);
   const later = (fn, ms) => setTimeout(() => alive && fn(), ms);
   const stage = $("#pgStage", el);
@@ -757,11 +771,23 @@ function screen4(el) {
     const set = G.sets[si];
     const comp = compileSet(set, 0, 5);
     const c = getCtx();
-    const spb = 60 / set.bpm;
+    const spb = 60 / (set.bpm || G.music?.bpm || 120);
     // 映像の ズレ ちょうせい（管理画面）：＋で 映像を おそく、−で はやく
     const lat = Math.min(0.2, (c.outputLatency || 0) + (c.baseLatency || 0) || 0.04) + (Number(store.load("videoOffsetMs", 0)) || 0) / 1000;
     const t0 = c.currentTime + 0.35;
     const totalBars = Math.ceil(comp.beats / 4);
+    // 曲（mp3）が 読めていれば、サビの いちから ながす（譜面と ぴったり あう）
+    let musicSrc = null, musicGain = null;
+    if (poseMusic && set.startSec != null) {
+      musicGain = c.createGain(); musicGain.gain.value = 0.9; musicGain.connect(c.destination);
+      musicSrc = c.createBufferSource(); musicSrc.buffer = poseMusic; musicSrc.connect(musicGain);
+      musicSrc.start(t0, set.startSec);
+      const end = t0 + comp.beats * spb;
+      musicGain.gain.setValueAtTime(0.9, end);
+      musicGain.gain.linearRampToValueAtTime(0, end + 1.2);
+      musicSrc.stop(end + 1.3);
+      stopPoseMusic = () => { try { musicGain.gain.cancelScheduledValues(c.currentTime); musicGain.gain.setTargetAtTime(0, c.currentTime, 0.05); musicSrc.stop(c.currentTime + 0.3); } catch (e) {} };
+    }
     const items = comp.items.map(it => ({ ...it, t: t0 + it.beat * spb, a: false, v: false }));
     let barSched = 0, lastBeat = -1;
     $("#pgSetLabel", el).innerHTML = `${esc(set.title)}<small>${esc(set.subtitle)}</small>`;
@@ -771,7 +797,8 @@ function screen4(el) {
 
     const audio = (it, t) => {
       if (it.kind === "count") synth.count(t, it.n === 3);
-      else if (it.kind === "callHit") { if (it.pose === "sneeze") synth.sneeze(t); else synth.ho(t, POSE_PITCH[it.pose] || 1); }
+      else if (it.kind === "tick") synth.tick(t, it.n);
+      else if (it.kind === "callHit") synth.ho(t, POSE_PITCH[it.pose] || 1);
       else if (it.kind === "respHit") synth.pose(t);
     };
     const visual = it => {
@@ -790,7 +817,24 @@ function screen4(el) {
           drawTrack(it.hits, it.len, "call");
           seg = { start: it.t, len: it.len };
           break;
+        case "tick": {
+          // 「1」「2」：サンタは ちょっと かがんで じゅんび
+          if (it.n === 1) clearPose();
+          rig.prep();
+          show("pgKeep", false);
+          const tk = $("#pgTick", el);
+          tk.textContent = it.n;
+          tk.className = `pg-tick-num ${it.phase} pop-in`;
+          break;
+        }
+        case "keep": {
+          show("pgTick", false);
+          const kp = $("#pgKeep", el);
+          kp.className = "pg-keep pop-in";
+          break;
+        }
         case "callHit":
+          show("pgTick", false);
           showPose(it.pose, false);
           revealDot(it.i, it.pose);
           break;
@@ -811,7 +855,7 @@ function screen4(el) {
           break;
         }
         case "respHit":
-          show("pgNext", false);
+          show("pgNext", false); show("pgTick", false);
           showPose(it.pose, true);
           revealDot(it.i, it.pose);
           flash();
@@ -827,7 +871,7 @@ function screen4(el) {
         }
         case "phraseEnd":
           clearPose();
-          show("pgNext", false);
+          show("pgNext", false); show("pgTick", false); show("pgKeep", false);
           if (it.who.type !== "fake") addDeco(2);
           break;
       }
@@ -836,7 +880,8 @@ function screen4(el) {
     const loop = () => {
       if (!alive) return;
       const now = c.currentTime;
-      while (barSched < totalBars && t0 + barSched * 4 * spb < now + 0.3) {
+      // 曲が ないときだけ、合成の ジングルベルで ながす
+      while (!musicSrc && barSched < totalBars && t0 + barSched * 4 * spb < now + 0.3) {
         if (barSched >= 1) grooveBar(synth, t0 + barSched * 4 * spb, spb, barSched - 1, si);
         else for (let b = 0; b < 4; b++) synth.bell(t0 + b * spb, true);
         barSched++;
@@ -855,7 +900,7 @@ function screen4(el) {
         const ph = el.querySelector("#pgPlayhead");
         if (ph) ph.style.left = `${p * 100}%`;
       }
-      if (done) { raf = null; seg = null; onDone(); return; }
+      if (done) { raf = null; seg = null; stopPoseMusic = () => {}; show("pgTick", false); show("pgKeep", false); onDone(); return; }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -888,6 +933,7 @@ function screen4(el) {
   function stopGame() {
     if (raf) cancelAnimationFrame(raf);
     raf = null;
+    stopPoseMusic(); stopPoseMusic = () => {};
     if (synth) { synth.stop(); synth = null; }
   }
 
@@ -929,8 +975,36 @@ function treeSVG() {
   </svg>`;
 }
 
+// YouTube の リンク（いろいろな かたち）から 動画ID を とりだす
+export function youtubeId(url) {
+  const s = String(url || "").trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  const m = s.match(/(?:v=|vid:|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/);
+  return m ? m[1] : "";
+}
+export function songVideo() {
+  const saved = store.load("songVideo", null);
+  return saved && saved.id ? saved : { id: youtubeId(CONFIG.key3.youtube), title: CONFIG.key3.songTitle };
+}
+
+let ytApiPromise = null;
+function loadYouTubeApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve, reject) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { if (prev) try { prev(); } catch (e) {} resolve(window.YT); };
+    const sc = document.createElement("script");
+    sc.src = "https://www.youtube.com/iframe_api";
+    sc.onerror = () => { ytApiPromise = null; reject(new Error("youtube api")); };
+    document.head.appendChild(sc);
+    setTimeout(() => reject(new Error("timeout")), 12000);
+  });
+  return ytApiPromise;
+}
+
 function screen5(el) {
-  const S = CONFIG.key3;
+  const video = songVideo();
   el.innerHTML = `
     <section class="screen s5 land">
       <div class="col col-l">
@@ -939,41 +1013,21 @@ function screen5(el) {
       <div class="col col-r">
         <div class="mission-head"><span class="mh-num">🎉</span><span>おいわい</span></div>
         <div class="big-title">サンタさんに おれいの うたを とどけよう！</div>
-        <div class="song-card" id="songTitle">🎵「${esc(S.songTitle)}」🎵</div>
-        <div class="gauge">
-          <div class="gauge-label">うたごえパワー <b id="gaugePct">0</b>%</div>
-          <div class="gauge-bar"><div class="gauge-fill" id="gaugeFill"></div></div>
-        </div>
-        <button class="btn btn-red btn-xl btn-pulse" id="sing">♪ うたを はじめる！</button>
-        <p class="sending hidden" id="sending">♪ みんなで いっしょに うたおう！</p>
-        <div class="delivered hidden" id="delivered">すてきな うたごえが とどいたよ！</div>
+        <div class="song-card">🎵「${esc(video.title || "クリスマスソング")}」🎵</div>
+        <button class="btn btn-red btn-xl btn-pulse" id="sing">▶ うたの どうがを ながす</button>
+        <button class="btn btn-green hidden" id="singDone">うたい おわった！</button>
+        <div class="delivered hidden" id="delivered">すてきな うたごえが<br>とどいたよ！</div>
+      </div>
+
+      <div class="yt-layer hidden" id="ytLayer">
+        <div class="yt-box"><div id="ytPlayer"></div></div>
+        <div class="yt-msg hidden" id="ytMsg">どうがが ながせなかったよ…<br>みんなで げんきに うたってね！</div>
+        <button class="btn btn-green yt-done" id="ytDone">うたい おわった！</button>
       </div>
     </section>`;
 
-  let raf = null, noteTimer = null, progress = 0, finished = false, singing = false, alive = true;
-  let synth = null, src = null, customBuf = null;
+  let player = null, finished = false, alive = true, noteTimer = null;
   const orns = [...el.querySelectorAll(".orn")];
-
-  // パパが 管理画面で 入れた 音源が あれば それを つかう
-  (async () => {
-    const blob = await store.getBlob("song");
-    if (!blob || !alive) return;
-    try {
-      customBuf = await decodeBlob(blob);
-      const t = store.load("songTitle", "");
-      if (t) $("#songTitle", el).textContent = `🎵「${t}」🎵`;
-    } catch (e) { customBuf = null; }
-  })();
-
-  const setProgress = p => {
-    progress = Math.min(1, p);
-    $("#gaugeFill", el).style.width = `${progress * 100}%`;
-    $("#gaugePct", el).textContent = Math.floor(progress * 100);
-    orns.forEach((o, i) => {
-      const lit = progress >= (i + 1) / (ORNAMENTS.length + 1);
-      if (lit && !o.classList.contains("lit")) o.classList.add("lit");
-    });
-  };
 
   const spawnNote = () => {
     const n = document.createElement("span");
@@ -982,75 +1036,73 @@ function screen5(el) {
     n.style.left = `${10 + Math.random() * 80}%`;
     n.style.setProperty("--drift", `${(Math.random() - 0.5) * 80}px`);
     n.style.color = ["#ffc93c", "#ff8fb1", "#4cc9f0", "#fff", "#7be0a3"][Math.floor(Math.random() * 5)];
-    $("#notes", el).appendChild(n);
+    $("#notes", el)?.appendChild(n);
     setTimeout(() => n.remove(), 2600);
   };
 
-  const stopMusic = () => {
-    cancelAnimationFrame(raf); raf = null;
-    if (synth) { synth.stop(); synth = null; }
-    if (src) { try { src.stop(); } catch (e) {} src = null; }
+  const closeVideo = () => {
+    try { player && player.stopVideo && player.stopVideo(); } catch (e) {}
+    try { player && player.destroy && player.destroy(); } catch (e) {}
+    player = null;
+    $("#ytLayer", el).classList.add("hidden");
+    document.body.classList.remove("in-call");
   };
 
+  // うたい おわったら：ツリーが ひかって エンディングへ
   const finish = () => {
     if (finished) return; finished = true;
-    stopMusic(); clearInterval(noteTimer);
-    setProgress(1);
-    el.querySelector(".tree-star").classList.add("lit");
-    $("#treeWrap", el).classList.add("glow");
-    $("#sending", el).classList.add("hidden");
-    $("#delivered", el).classList.remove("hidden");
-    sfx.fanfare();
-    confetti.burst(window.innerWidth / 2, window.innerHeight * 0.4, 80);
-    setTimeout(() => alive && goTo(6), 3000);
-  };
-
-  const begin = () => {
-    if (singing) return; singing = true;
-    const c = getCtx();
+    closeVideo();
     $("#sing", el).classList.add("hidden");
-    $("#sending", el).classList.remove("hidden");
+    $("#singDone", el).classList.add("hidden");
+    $("#delivered", el).classList.remove("hidden");
     $("#treeWrap", el).classList.add("singing");
-    noteTimer = setInterval(spawnNote, 450);
-    let start, dur, schedule = null;
-    if (customBuf) {
-      src = c.createBufferSource();
-      src.buffer = customBuf;
-      src.connect(c.destination);
-      start = c.currentTime + 0.1;
-      src.start(start);
-      dur = customBuf.duration;
-    } else {
-      // アプリの ジングルベル：カウント1小節 ＋ サビ×loops
-      synth = createSynth();
-      const spb = 60 / (S.bpm || 116);
-      const bars = 1 + 16 * Math.max(1, S.loops || 2);
-      start = c.currentTime + 0.2;
-      dur = bars * 4 * spb;
-      let sched = 0;
-      schedule = () => {
-        while (sched < bars && start + sched * 4 * spb < c.currentTime + 0.3) {
-          const t = start + sched * 4 * spb;
-          if (sched === 0) for (let b = 0; b < 4; b++) synth.count(t + b * spb, b === 3);
-          else grooveBar(synth, t, spb, sched - 1, 1);
-          sched++;
-        }
-      };
-    }
-    const tick = () => {
-      if (!alive || finished) return;
-      if (schedule) schedule();
-      setProgress((c.currentTime - start) / dur);
-      if (progress >= 1) { finish(); return; }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
+    noteTimer = setInterval(spawnNote, 300);
+    orns.forEach((o, i) => setTimeout(() => { if (alive) { o.classList.add("lit"); sfx.twinkle(); } }, 150 + i * 160));
+    setTimeout(() => {
+      if (!alive) return;
+      el.querySelector(".tree-star").classList.add("lit");
+      $("#treeWrap", el).classList.add("glow");
+      sfx.fanfare();
+      confetti.burst(window.innerWidth * 0.3, window.innerHeight * 0.4, 90);
+    }, 150 + orns.length * 160 + 200);
+    setTimeout(() => alive && goTo(6), 5200);
   };
 
-  $("#sing", el).addEventListener("click", () => { sfx.pop(); begin(); });
+  const showError = () => {
+    $("#ytMsg", el).classList.remove("hidden");
+    $("#ytPlayer", el).style.visibility = "hidden";
+  };
+
+  const play = async () => {
+    sfx.pop();
+    $("#ytLayer", el).classList.remove("hidden");
+    document.body.classList.add("in-call"); // 動画の うえに カギを ださない
+    $("#singDone", el).classList.remove("hidden");
+    if (!video.id) { showError(); return; }
+    try {
+      const YT = await loadYouTubeApi();
+      if (!alive || finished) return;
+      player = new YT.Player("ytPlayer", {
+        videoId: video.id,
+        width: "100%", height: "100%",
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1, fs: 0, iv_load_policy: 3 },
+        events: {
+          onReady: e => { try { e.target.playVideo(); } catch (err) {} },
+          onStateChange: e => { if (e.data === YT.PlayerState.ENDED) finish(); },
+          onError: () => showError()
+        }
+      });
+    } catch (e) {
+      showError();
+    }
+  };
+
+  $("#sing", el).addEventListener("click", play);
+  $("#singDone", el).addEventListener("click", () => { sfx.correct(); finish(); });
+  $("#ytDone", el).addEventListener("click", () => { sfx.correct(); finish(); });
   return {
-    cleanup: () => { alive = false; stopMusic(); clearInterval(noteTimer); },
-    skip: () => { if (!singing) { singing = true; } finish(); }
+    cleanup: () => { alive = false; clearInterval(noteTimer); closeVideo(); },
+    skip: () => finish()
   };
 }
 

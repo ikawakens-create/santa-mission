@@ -17,9 +17,28 @@ function noise(c) {
   return noiseBuf;
 }
 
+// ホールの ひびき（ぜんぶの がっきで いっしょに つかう）
+let reverbBuf = null;
+function getReverb(c) {
+  if (!reverbBuf) {
+    const len = Math.floor(c.sampleRate * 2.4);
+    reverbBuf = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = reverbBuf.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+  }
+  return reverbBuf;
+}
+
 export function createSynth() {
   const c = getCtx();
   const bus = c.createGain(); bus.gain.value = 0.7; bus.connect(c.destination);
+  // ひびき（センド）
+  const send = c.createGain(); send.gain.value = 1;
+  const conv = c.createConvolver(); conv.buffer = getReverb(c);
+  const wet = c.createGain(); wet.gain.value = 0.32;
+  send.connect(conv).connect(wet).connect(bus);
   const env = (g, t, a, peak, d) => {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(peak, t + a);
@@ -46,9 +65,58 @@ export function createSynth() {
     bell(t, accent) { nz(t, 0.05, accent ? 0.28 : 0.14, "highpass", 7000); },
     bass(t, midi, dur) { osc("triangle", mtof(midi), t, dur, 0.5); osc("sine", mtof(midi - 12), t, dur, 0.35); },
     stab(t, midis) { midis.forEach(m => osc("square", mtof(m), t, 0.12, 0.05)); },
-    // メロディ（ジングルベル）
-    lead(t, midi, dur) { osc("square", mtof(midi), t, dur, 0.085); osc("sine", mtof(midi + 12), t, Math.min(0.25, dur), 0.05); },
+    // メロディ：グロッケン（てっきん）の キラキラした おと
+    lead(t, midi, dur) {
+      const f = mtof(midi + 12);
+      [[1, 0.5, Math.max(0.6, dur * 1.6)], [2.76, 0.16, 0.35], [5.4, 0.06, 0.18], [8.9, 0.025, 0.09]].forEach(([r, v, d]) => {
+        const o = c.createOscillator(); const g = c.createGain();
+        o.type = "sine"; o.frequency.value = f * r;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * 0.32, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+        o.connect(g); g.connect(bus); g.connect(send); o.start(t); o.stop(t + d + 0.05);
+      });
+      // ふえ の ような やわらかい おと（メロディを ききやすく）
+      const o2 = c.createOscillator(); const g2 = c.createGain(); const lp = c.createBiquadFilter();
+      o2.type = "triangle"; o2.frequency.value = mtof(midi);
+      lp.type = "lowpass"; lp.frequency.value = 2400;
+      g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.11, t + 0.03);
+      g2.gain.setValueAtTime(0.09, t + Math.max(0.05, dur * 0.7)); g2.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.08);
+      o2.connect(lp).connect(g2); g2.connect(bus); g2.connect(send); o2.start(t); o2.stop(t + dur + 0.15);
+    },
+    // ストリングス風の やわらかい わおん
+    pad(t, midis, dur) {
+      midis.forEach(m => [-7, 7].forEach(cents => {
+        const o = c.createOscillator(); const g = c.createGain(); const lp = c.createBiquadFilter();
+        o.type = "sawtooth"; o.frequency.value = mtof(m); o.detune.value = cents;
+        lp.type = "lowpass"; lp.frequency.value = 1300; lp.Q.value = 0.5;
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.022, t + 0.28);
+        g.gain.setValueAtTime(0.022, t + dur - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.35);
+        o.connect(lp).connect(g); g.connect(bus); g.connect(send); o.start(t); o.stop(t + dur + 0.4);
+      }));
+    },
+    // あたたかい ベース
+    bass2(t, midi, dur) {
+      const o = c.createOscillator(); const g = c.createGain(); const lp = c.createBiquadFilter();
+      o.type = "triangle"; o.frequency.value = mtof(midi);
+      lp.type = "lowpass"; lp.frequency.value = 600;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.42, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(lp).connect(g).connect(bus); o.start(t); o.stop(t + dur + 0.05);
+      osc("sine", mtof(midi), t, dur * 0.9, 0.22);
+    },
+    // そりの すず（シャンシャン）
+    sleigh(t, accent) {
+      for (let k = 0; k < 3; k++) {
+        const s0 = c.createBufferSource(); s0.buffer = noise(c);
+        const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 7600 + k * 900; bp.Q.value = 3;
+        const g = c.createGain(); const tt = t + k * 0.012;
+        g.gain.setValueAtTime(0.0001, tt); g.gain.exponentialRampToValueAtTime((accent ? 0.5 : 0.28) * (1 - k * 0.25), tt + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.09);
+        s0.connect(bp).connect(g); g.connect(bus); g.connect(send); s0.start(tt); s0.stop(tt + 0.12);
+      }
+    },
+    softKick(t) { osc("sine", 110, t, 0.18, 0.55, 45); },
+    brush(t) { nz(t, 0.14, 0.18, "bandpass", 2600, 0.6); },
     count(t, hi) { osc("square", hi ? 1568 : 1046.5, t, 0.1, 0.15); },
+    // 「1」「2」の かるい おと
+    tick(t, n) { osc("triangle", n === 1 ? 880 : 988, t, 0.08, 0.12); },
     // サンタの「ホッ！」（ポーズごとに すこし たかさが かわる）
     ho(t, pitch = 1) {
       const o = c.createOscillator(); o.type = "sawtooth";
@@ -97,21 +165,23 @@ const MELODY_BARS = (() => {
   return bars;
 })();
 
-// 1小節ぶんの おと（ドラム・ベース・すず・コード・メロディ）
+// 1小節ぶんの おと（すず・ドラム・ベース・ストリングス・グロッケンの メロディ）
 export function grooveBar(synth, t0, spb, barIndex, intensity) {
   const bi = barIndex % 16;
   const [root, chord] = HARMONY[bi];
+  synth.pad(t0, chord.map(m => m - 12), spb * 4);
   for (let b = 0; b < 4; b++) {
     const t = t0 + b * spb;
-    if (b % 2 === 0) synth.kick(t);
-    else synth.clap(t);
-    synth.bell(t, true);
-    synth.bell(t + spb / 2, false);
-    synth.bass(t, root + (b === 3 ? 7 : 0), spb * 0.8);
-    if (b % 2 === 1 || intensity > 0) synth.stab(t + spb / 2, chord);
+    if (b % 2 === 0) synth.softKick(t); else synth.brush(t);
+    synth.sleigh(t, true);
+    synth.sleigh(t + spb / 2, false);
+    synth.bass2(t, root + (b % 2 === 1 ? 7 : 0), spb * 0.9);
   }
-  MELODY_BARS[bi].forEach(([p, n, b]) => synth.lead(t0 + p * spb, n, b * spb * 0.85));
+  MELODY_BARS[bi].forEach(([p, n, b]) => synth.lead(t0 + p * spb, n, b * spb * 0.9));
 }
+
+// 歌詞の ため：小節ごとの 音符の いち（はく）
+export function melodyBar(barIndex) { return MELODY_BARS[barIndex % 16].map(([p]) => p); }
 
 // ---------------- ふめん → イベント ----------------
 // return: { items:[{beat, kind, ...}], beats, rot }
@@ -134,7 +204,14 @@ export function compileSet(set, rot, nKids = 5) {
     else who = { type: "all" };
 
     const hits = ph.hits.map(([b, pose]) => ({ pos: b - 1, pose }));
+    // 「1・2・ポーズ！・キープ」：ポーズの 2はく まえから かぞえる
+    const counts = (base, phase) => hits.forEach((h, i) => {
+      if (h.pos - 2 >= 0) items.push({ beat: base + h.pos - 2, kind: "tick", n: 1, phase, pose: h.pose, i });
+      if (h.pos - 1 >= 0) items.push({ beat: base + h.pos - 1, kind: "tick", n: 2, phase, pose: h.pose, i });
+      if (h.pos + 1 < L) items.push({ beat: base + h.pos + 1, kind: "keep", phase, i });
+    });
     items.push({ beat, kind: "callStart", who, len: L, hits, tame: !!ph.tame, index: pi });
+    counts(beat, "call");
     hits.forEach((h, i) => items.push({ beat: beat + h.pos, kind: "callHit", pose: h.pose, i, who }));
     if (ph.tame) items.push({ beat: beat + hits[0].pos + 0.5, kind: "tame", phase: "call" });
 
@@ -143,7 +220,8 @@ export function compileSet(set, rot, nKids = 5) {
     if (who.type === "fake") {
       items.push({ beat: r + 1, kind: "fakeResp" });
     } else {
-      hits.forEach((h, i) => items.push({ beat: r + h.pos - 1, kind: "preview", pose: h.pose, i }));
+      counts(r, "resp");
+      hits.forEach((h, i) => items.push({ beat: r + Math.max(0, h.pos - 2), kind: "preview", pose: h.pose, i }));
       hits.forEach((h, i) => items.push({
         beat: r + h.pos, kind: "respHit", pose: h.pose, i, last: i === hits.length - 1,
         target: who.type === "relay" ? { type: "kids", ids: [who.ids[i]] } : who, who
@@ -154,7 +232,9 @@ export function compileSet(set, rot, nKids = 5) {
     beat = r + L;
   });
   items.push({ beat, kind: "setEnd" });
-  items.sort((a, b) => a.beat - b.beat);
+  const ORDER = { callStart: 0, respStart: 0, tick: 1, preview: 2, callHit: 3, respHit: 3, keep: 4 };
+  items.forEach((it, i) => { it._i = i; });
+  items.sort((a, b) => a.beat - b.beat || (ORDER[a.kind] ?? 5) - (ORDER[b.kind] ?? 5) || a._i - b._i);
   return { items, beats: beat, rot };
 }
 

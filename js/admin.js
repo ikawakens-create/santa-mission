@@ -5,7 +5,7 @@
 // =============================================================
 import { CONFIG } from "../config.js";
 import * as store from "./storage.js";
-import { getCtx, decodeBlob } from "./audio.js";
+import { getCtx } from "./audio.js";
 import { createSynth } from "./posegame.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -117,7 +117,6 @@ function openPin() {
 }
 
 function close() {
-  if (window.__stopSongPreview) { window.__stopSongPreview(); window.__stopSongPreview = null; }
   root().innerHTML = "";
 }
 
@@ -176,15 +175,15 @@ async function openPanel() {
         </div>
       </section>
       <section class="a-sec">
-        <h3>6. おいわいの うた（音源）</h3>
-        <p class="a-note">何も入れなければ、アプリに入っている「${esc(CONFIG.key3.songTitle)}」が流れます。
-        好きな音源（mp3など）を入れると、それに差しかわります。音源はこのスマホの中だけに保存され、GitHubには上がりません。</p>
-        <div class="a-row"><input type="file" accept="audio/*" id="aSongFile"></div>
-        <label class="a-row">曲名 <input type="text" class="a-input" id="aSongTitle" placeholder="例：あわてんぼうの サンタクロース" value="${esc(store.load("songTitle", ""))}"></label>
+        <h3>6. うたの どうが（YouTube）</h3>
+        <p class="a-note">YouTubeアプリの「共有 → リンクをコピー」で取ったリンクを、そのまま貼り付けてください。このスマホの中だけに保存されます。
+        何も入れなければ、config.js の動画（${esc(CONFIG.key3.songTitle)}）が流れます。<br>※ 当日はWi-Fiが必要です。保存したら一度「おいわい」画面で再生を確かめてください。</p>
+        <label class="a-row">リンク <input type="text" class="a-input" id="aVideoUrl" placeholder="https://youtu.be/…" value="${esc((store.load("songVideo", null) || {}).url || "")}"></label>
+        <label class="a-row">曲名 <input type="text" class="a-input" id="aVideoTitle" placeholder="例：ジングルベル" value="${esc((store.load("songVideo", null) || {}).title || "")}"></label>
         <div class="a-row">
-          <button class="a-btn a-primary" id="aSongSave">音源を保存</button>
-          <button class="a-btn" id="aSongPlay">▶ 試聴</button>
-          <button class="a-btn a-danger a-small" id="aSongDel">音源を消して元に戻す</button>
+          <button class="a-btn a-primary" id="aVideoSave">動画を保存</button>
+          <button class="a-btn a-danger a-small" id="aVideoReset">元の動画に戻す</button>
+          <span class="a-note" id="aVideoNow"></span>
         </div>
       </section>
 
@@ -208,11 +207,11 @@ async function openPanel() {
   const status = async () => {
     const sil = store.load("silhouette", null);
     const hasSil = !!(sil && sil.rows && sil.rows.some(r => r.includes("1")));
-    const hasSong = !!(await store.getBlob("song"));
+    const vid = store.load("songVideo", null);
     if (!$("#aStatus")) return;
     $("#aStatus").innerHTML = `
       <span class="badge ${hasSil ? "ok" : "ng"}">完成図：${hasSil ? "あり" : "なし"}</span>
-      <span class="badge ${hasSong ? "ok" : ""}">歌：${hasSong ? "差しかえ音源" : "アプリのジングルベル"}</span>
+      <span class="badge ok">歌の動画：${esc(vid && vid.id ? (vid.title || "設定ずみ") : CONFIG.key3.songTitle)}</span>
       <span class="badge">現在：${SCREEN_NAMES[api.getStage()]}</span>`;
   };
   status();
@@ -239,37 +238,29 @@ async function openPanel() {
   // 4. 強制クリア
   $("#aSkip").onclick = () => { close(); if (changed.names || changed.sil) api.refresh(); api.skip(); };
 
-  // 6. おいわいの うた
-  let songPreview = null;
-  const stopPreview = () => { if (songPreview) { try { songPreview.stop(); } catch (e) {} songPreview = null; $("#aSongPlay").textContent = "▶ 試聴"; } };
-  window.__stopSongPreview = stopPreview;
-  const songStatus = () => status();
-  $("#aSongSave").onclick = async () => {
-    const f = $("#aSongFile").files[0];
-    store.save("songTitle", $("#aSongTitle").value.trim());
-    if (f) {
-      try { await decodeBlob(f); } catch (e) { alert("この音源は読み込めませんでした。mp3 などで試してください。"); return; }
-      await store.saveBlob("song", f);
-    }
-    toast(f ? "音源を保存しました" : "曲名を保存しました");
-    songStatus();
+  // 6. うたの どうが
+  const ytId = url => {
+    const t = String(url || "").trim();
+    if (/^[\w-]{11}$/.test(t)) return t;
+    const m = t.match(/(?:v=|vid:|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([\w-]{11})/);
+    return m ? m[1] : "";
   };
-  $("#aSongPlay").onclick = async () => {
-    if (songPreview) { stopPreview(); return; }
-    const b = await store.getBlob("song");
-    if (!b) { toast("差しかえ音源がありません（本番はアプリのジングルベルが流れます）"); return; }
-    const c = getCtx(); try { await c.resume(); } catch (e) {}
-    const buf = await decodeBlob(b);
-    const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination); s.start();
-    songPreview = s; $("#aSongPlay").textContent = "■ 停止";
-    s.onended = () => stopPreview();
+  const showVideoNow = () => {
+    const v = store.load("songVideo", null);
+    $("#aVideoNow").textContent = v && v.id ? `いま：${v.title || v.id}` : `いま：config.js の動画`;
   };
-  $("#aSongDel").onclick = async () => {
-    if (!confirm("差しかえ音源を消して、アプリのジングルベルに戻しますか？")) return;
-    stopPreview();
-    await store.deleteBlob("song");
-    toast("アプリのジングルベルに戻しました");
-    songStatus();
+  showVideoNow();
+  $("#aVideoSave").onclick = () => {
+    const url = $("#aVideoUrl").value;
+    const id = ytId(url);
+    if (!id) { alert("YouTubeのリンクが読み取れませんでした。YouTubeアプリの「共有 → リンクをコピー」で取ったリンクを貼ってください。"); return; }
+    store.save("songVideo", { id, url: url.trim(), title: $("#aVideoTitle").value.trim() });
+    toast("動画を保存しました"); showVideoNow(); status();
+  };
+  $("#aVideoReset").onclick = () => {
+    store.remove("songVideo");
+    $("#aVideoUrl").value = ""; $("#aVideoTitle").value = "";
+    toast("元の動画に戻しました"); showVideoNow(); status();
   };
 
   // 7. テレビの ズレ調整

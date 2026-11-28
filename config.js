@@ -67,40 +67,46 @@ export const CONFIG = {
       "すばらしい！ さいこうの ケーキが できたぞ！\nやくそくどおり、さいごの カギを あけよう！"
     ],
 
+    // ---- きょく ----
+    // まねまねポーズの BGM（120BPM・4びょうし）。曲の 46.1びょう〜（サビ①）と 126.1びょう〜（サビ②）を つかう
+    music: {
+      file: "./assets/manemane.mp3",
+      bpm: 120
+    },
+
     // ---- ふめん ----
-    // 1ぎょう＝1フレーズ（サンタが おどる → サンタと いっしょに）
-    // hits: [はく, ポーズ]  はくは 1〜4（bars:2 なら 1〜8）。ポーズは 2はく いじょう あけると まねしやすい
-    // ポーズ: banzai hoshi flamingo disco robot hohoho yukidaruma tonakai
+    // 1ぎょう＝1フレーズ（サンタが おどる 2しょうせつ → サンタと いっしょに 2しょうせつ）
+    // 1しょうせつは「1・2・ポーズ！・キープ」。hits の はくは 3（1しょうせつめ）と 7（2しょうせつめ）
+    // ポーズ: banzai🙌 yukidaruma☃️ hoshi⭐ flamingo🦩 kurutto🔄
     sets: [
       {
-        title: "ぜんはん", subtitle: "スポンジを やくぞ！", bpm: 100,
+        title: "ぜんはん", subtitle: "スポンジを やくぞ！",
+        startSec: 46.104, // カウント（1しょうせつ）を はじめる 曲の いち
         phrases: [
-          { who: "all", hits: [[1, "banzai"]] },
-          { who: "all", hits: [[1, "flamingo"], [3, "banzai"]] },
-          { who: "all", hits: [[1, "disco"], [3, "robot"]] },
-          { who: "all", hits: [[1, "tonakai"], [3, "hohoho"]] },
-          { who: "all", bars: 2, tame: true, hits: [[1, "yukidaruma"], [5, "hoshi"]] }
+          { who: "all", bars: 2, hits: [[3, "banzai"], [7, "yukidaruma"]] },
+          { who: "all", bars: 2, hits: [[3, "hoshi"], [7, "flamingo"]] },
+          { who: "all", bars: 2, hits: [[3, "kurutto"], [7, "banzai"]] },
+          { who: "all", bars: 2, hits: [[3, "yukidaruma"], [7, "hoshi"]] }
         ]
       },
       {
-        title: "こうはん", subtitle: "かざりつけじゃ！", bpm: 120,
+        title: "こうはん", subtitle: "かざりつけじゃ！",
+        startSec: 126.104,
         phrases: [
-          { who: "all", hits: [[1, "hoshi"], [3, "yukidaruma"]] },
-          { who: "all", hits: [[1, "robot"], [3, "disco"]] },
-          { who: "all", bars: 2, hits: [[1, "banzai"], [3, "flamingo"], [5, "tonakai"], [7, "hoshi"]] },
-          { who: "all", hits: [[1, "hohoho"], [3, "banzai"]] },
-          { who: "all", bars: 2, tame: true, hits: [[1, "yukidaruma"], [5, "hoshi"]] }
+          { who: "all", bars: 2, hits: [[3, "flamingo"], [7, "kurutto"]] },
+          { who: "all", bars: 2, hits: [[3, "banzai"], [7, "hoshi"]] },
+          { who: "all", bars: 2, hits: [[3, "yukidaruma"], [7, "flamingo"]] },
+          { who: "all", bars: 2, hits: [[3, "kurutto"], [7, "hoshi"]] }
         ]
       }
     ]
   },
 
-  // おいわいの うた（エンディングの まえ）
-  // アプリに 入っている きょくは「ジングルベル」。管理画面で すきな 音源に さしかえられる
+  // おいわいの うた（エンディングの まえ）：YouTube の 動画を ながす
+  // 管理画面「6. うたの どうが」で ほかの 動画の リンクに かえられる（スマホの 中だけに ほぞん）
   key3: {
     songTitle: "ジングルベル",
-    bpm: 116,   // はやさ
-    loops: 2    // サビを なんかい くりかえすか（1かい やく30びょう）
+    youtube: "https://www.youtube.com/watch?v=fOEfHL8WWhw"
   },
 
   ending: {
