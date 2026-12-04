@@ -579,14 +579,14 @@ function screen3(el) {
       </div>
       <div class="col col-r">
         <div class="kobito-land" id="kLand">
-          <div class="kl-sky">✨</div>
-          <div class="kl-house">🏠</div>
-          <div class="kl-grass g1">🌿</div><div class="kl-grass g2">🌱</div><div class="kl-grass g3">🌿</div><div class="kl-grass g4">🍄</div>
+          <img class="kl-bg" src="./assets/kobito-village.jpg" alt="こびとの くに" draggable="false">
+          <i class="kl-lamp l1"></i><i class="kl-lamp l2"></i>
+          <i class="kl-win w1"></i><i class="kl-win w2"></i><i class="kl-win w3"></i>
           <div class="kl-steps" id="kSteps"></div>
           <div class="kb-bubble" id="kLandBubble"></div>
-          <div class="kl-label">こびとの くに</div>
           <button class="kl-glass" id="kGlass">🔍</button>
         </div>
+        <div class="kl-caption">こびとは ちいさすぎて みえないよ。<br>でも、どこかに いるかも…？</div>
         <button class="papa-link" id="silToggle">てがみの かたちを みる</button>
         <div class="sil-mini hidden" id="silMini">${silhouetteHTML(sil.rows)}</div>
       </div>
@@ -603,8 +603,6 @@ function screen3(el) {
           <div class="scan-bar"><div class="scan-fill" id="scanFill"></div></div>
         </div>
         <div class="scan-kobito">
-          <div class="kl-grass sg1">🌿</div><div class="kl-grass sg2">🌱</div><div class="kl-grass sg3">🌿</div>
-          <div class="kl-steps" id="sSteps"></div>
           <div class="kb-bubble" id="scanBubble"></div>
         </div>
         <div class="scan-count hidden" id="scanCount"></div>
@@ -614,7 +612,6 @@ function screen3(el) {
 
       <div class="carry hidden" id="carry">
         <div class="carry-title">こびとたちが カギを はこんで くるよ…</div>
-        <div class="carry-ground"></div>
         <div class="kl-steps" id="cSteps"></div>
         <div class="carry-key" id="carryKey">🔑</div>
         <div class="kb-bubble carry-bubble" id="carryBubble"></div>
@@ -635,28 +632,27 @@ function screen3(el) {
         if (!alive) return;
         const f = document.createElement("span");
         f.className = "foot";
-        f.textContent = "👣";
-        const x = fromX + (toX - fromX) * (i / (n - 1));
-        f.style.left = `${x}%`; f.style.top = `${y + (i % 2 ? 4 : -4)}%`;
-        f.style.transform = `rotate(${toX > fromX ? 90 : -90}deg) scale(.5)`;
+        const t = i / (n - 1);
+        const x = fromX + (toX - fromX) * t, yy = (typeof y === "number" ? y : y[0] + (y[1] - y[0]) * t);
+        const ang = Math.atan2((typeof y === "number" ? 0 : y[1] - y[0]) * 0.56, toX - fromX) * 180 / Math.PI + 90;
+        f.style.left = `${x + (i % 2 ? 1.2 : -1.2)}%`; f.style.top = `${yy}%`;
+        f.style.transform = `rotate(${ang}deg)`;
         host.appendChild(f);
         sfx.tiptoe();
         setTimeout(() => f.remove(), 1600);
       }, i * 170);
     }
   };
-  const rustle = host => {
-    const g = host?.querySelectorAll(".kl-grass");
-    if (!g || !g.length) return;
-    const t = g[Math.floor(Math.random() * g.length)];
-    t.classList.remove("rustle"); void t.offsetWidth; t.classList.add("rustle");
-  };
   const ambient = (host, steps) => {
     clearInterval(stepTimer);
-    stepTimer = setInterval(() => {
-      if (Math.random() < 0.5) rustle(host);
-      else { const a = 10 + Math.random() * 30; walk(steps, a, a + 40 + Math.random() * 20, 55 + Math.random() * 25); }
-    }, 1900);
+    const go = () => {
+      const r = Math.random();
+      if (r < 0.4) walk(steps, 46 + Math.random() * 6, 52 + Math.random() * 6, [96, 72]);       // みちを おくへ
+      else if (r < 0.7) walk(steps, 60, 72, [78, 70]);                                         // かんばんの ほうへ
+      else { const w = host?.querySelectorAll(".kl-win"); const k = w && w[Math.floor(Math.random() * w.length)]; if (k) { k.classList.remove("on"); void k.offsetWidth; k.classList.add("on"); sfx.tiptoe(); } }
+    };
+    go();
+    stepTimer = setInterval(go, 2200);
   };
 
   const stopScan = () => {
@@ -671,8 +667,8 @@ function screen3(el) {
     c.classList.remove("hidden");
     const key = $("#carryKey", el);
     key.classList.add("go");
-    walk($("#cSteps", el), 92, 50, 72);
-    setTimeout(() => alive && walk($("#cSteps", el), 70, 46, 76), 1300);
+    walk($("#cSteps", el), 92, 52, [86, 82]);
+    setTimeout(() => alive && walk($("#cSteps", el), 76, 50, [88, 84]), 1300);
     await Promise.all([kobitoSay("key", $("#carryBubble", el)), sleep(3200)]);
     if (!alive) return;
     key.classList.add("arrive");
@@ -709,7 +705,7 @@ function screen3(el) {
     $("#scanFill", el).style.width = "0%";
     $("#scanPerfect", el).classList.add("hidden");
     lastCount = -1;
-    ambient($(".scan-kobito", el), $("#sSteps", el));
+    clearInterval(stepTimer);
     kobitoSay("scan", $("#scanBubble", el));
     try {
       await startCamera(video);
@@ -746,7 +742,7 @@ function screen3(el) {
     const b = $("#kLandBubble", el);
     b.innerHTML = "ちいさすぎて<br>みえないよ〜！";
     b.classList.remove("kb-show"); void b.offsetWidth; b.classList.add("kb-show");
-    sfx.chirp(6); rustle($("#kLand", el));
+    sfx.chirp(6); walk($("#kSteps", el), 52, 58, [90, 74]);
   });
 
   // さいしょに クロサンタ「はこに かくしたぞ！」
