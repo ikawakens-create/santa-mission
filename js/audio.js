@@ -134,6 +134,30 @@ export const sfx = {
   safe() { // セーフ！
     [784, 988, 1175, 1568].forEach((f, i) => bell(f, i * 0.07, 0.7, 0.3));
   },
+  // ---- クロサンタ ----
+  glitch() { // ザザッ（わりこみ）
+    for (let i = 0; i < 4; i++) noiseBurst({ start: i * 0.09, dur: 0.07, vol: 0.35, from: 900 + i * 600, to: 300 });
+    tone({ freq: 90, dur: 0.5, type: "sawtooth", vol: 0.2, glide: 60 });
+  },
+  guhuhu() { // ぐふふ〜（ひくい わらい）
+    [196, 185, 175].forEach((f, i) => tone({ freq: f, start: i * 0.16, dur: 0.14, type: "square", vol: 0.12, glide: f * 0.85 }));
+  },
+  giku() { // ギクッ！（ビヨーン）
+    tone({ freq: 260, dur: 0.18, type: "square", vol: 0.22, glide: 1300 });
+    tone({ freq: 1300, start: 0.18, dur: 0.35, type: "triangle", vol: 0.25, glide: 900 });
+    noiseBurst({ start: 0.02, dur: 0.12, vol: 0.2, from: 3000, to: 6000 });
+  },
+  sob() { // えーん
+    [523, 494, 440, 392].forEach((f, i) => tone({ freq: f, start: i * 0.22, dur: 0.24, type: "triangle", vol: 0.2, glide: f * 0.92 }));
+  },
+  // ---- みえない こびと ----
+  chirp(n = 6) { // ピピピ（こびとの おしゃべり）
+    for (let i = 0; i < n; i++) {
+      const f = 1500 + Math.random() * 900;
+      tone({ freq: f, start: i * 0.085, dur: 0.06, type: "sine", vol: 0.2, glide: f * (Math.random() < 0.5 ? 1.25 : 0.8) });
+    }
+  },
+  tiptoe() { tone({ freq: 2600 + Math.random() * 600, dur: 0.03, type: "sine", vol: 0.12 }); },
   fanfare() { // パッパッパッ パーーン！
     const notes = [
       [523.25, 0, 0.14], [523.25, 0.16, 0.14], [523.25, 0.32, 0.14],
@@ -159,4 +183,24 @@ export async function decodeBlob(blob) {
     const p = c.decodeAudioData(ab, resolve, reject);
     if (p && p.then) p.then(resolve, reject);
   });
+}
+
+// こびとの こえ：パパの ろくおんを たかく（はやく）して ながす。おわったら resolve
+export const KOBITO_RATE = 1.55;
+let kobitoAudio = null;
+export function playKobito(blob) {
+  stopKobito();
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(blob);
+    const a = new Audio(url);
+    a.preservesPitch = false; a.mozPreservesPitch = false; a.webkitPreservesPitch = false;
+    a.playbackRate = KOBITO_RATE;
+    kobitoAudio = a;
+    const done = () => { URL.revokeObjectURL(url); if (kobitoAudio === a) kobitoAudio = null; resolve(); };
+    a.onended = done; a.onerror = done;
+    a.play().catch(done);
+  });
+}
+export function stopKobito() {
+  if (kobitoAudio) { try { kobitoAudio.pause(); } catch (e) {} kobitoAudio = null; }
 }

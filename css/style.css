@@ -809,3 +809,209 @@ body.in-call #keys { display: none; }
 .yt-msg { position: absolute; z-index: 1; color: #fff; font-size: 26px; line-height: 1.5; text-align: center; text-shadow: 0 3px 0 #b81f2c; }
 .s5 #singDone { font-size: 18px; min-height: 46px; padding: 8px 20px; }
 .s5 .delivered { font-size: 26px; }
+
+/* =============================================================
+   クロサンタの せりふ（kuroScene）
+   ============================================================= */
+.kuro-scene {
+  position: fixed; inset: 0; z-index: 35; display: flex; align-items: center; gap: 10px;
+  padding: 50px 40px 16px 24px;
+  background: radial-gradient(circle at 28% 55%, #4a2577, #160c2c 58%, #0a0618);
+  animation: ksIn .35s ease;
+}
+.kuro-scene.ks-out { animation: ksOut .35s ease forwards; }
+@keyframes ksIn { from { opacity: 0; } }
+@keyframes ksOut { to { opacity: 0; } }
+.ks-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.ks-glitch .ks-flash { animation: ksGlitch .65s steps(2) forwards; }
+@keyframes ksGlitch {
+  0% { opacity: 1; background: repeating-linear-gradient(0deg, #b36bff 0 4px, #111 4px 9px); transform: translateX(-12px); }
+  25% { opacity: 1; background: repeating-linear-gradient(0deg, #fff 0 2px, #2b1a44 2px 7px); transform: translateX(14px); }
+  50% { opacity: .8; background: repeating-linear-gradient(0deg, #ff5a67 0 3px, #111 3px 10px); transform: translateX(-6px); }
+  100% { opacity: 0; }
+}
+.ks-left { flex: 0 0 42%; height: 100%; display: flex; align-items: flex-end; justify-content: center; position: relative; }
+.ks-char { position: relative; height: 92%; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 100%; }
+.ks-char img { height: 100%; max-width: 100%; object-fit: contain; filter: drop-shadow(0 10px 18px rgba(0,0,0,.6)); user-select: none; -webkit-user-drag: none; }
+.ks-char.pop { animation: ksPop .4s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes ksPop { from { transform: scale(.7) translateY(30px); } }
+.ks-char.mood-normal img { animation: ksSway 2.2s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes ksSway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg) translateY(-4px); } }
+.ks-char.mood-giku img { animation: ksGiku .9s ease-out, ksShiver .12s linear .9s infinite; }
+@keyframes ksGiku { 0% { transform: translateY(0) scale(1); } 20% { transform: translateY(-60px) scale(1.06); } 45% { transform: translateY(0) scale(1.02, .95); } 60% { transform: translateY(-14px); } 100% { transform: none; } }
+@keyframes ksShiver { 0% { transform: translateX(-2px); } 50% { transform: translateX(2px); } 100% { transform: translateX(-2px); } }
+.ks-char.mood-naki img { animation: ksSob 1s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes ksSob { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, .96); } }
+.ks-tears { position: absolute; inset: 0; pointer-events: none; display: none; }
+.mood-naki .ks-tears { display: block; }
+.ks-tears i { position: absolute; top: 22%; width: 10px; height: 14px; background: #8fd3ff; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; opacity: 0; animation: tear 1.4s ease-in infinite; }
+.ks-tears i:nth-child(1) { left: 36%; }
+.ks-tears i:nth-child(2) { left: 58%; animation-delay: .35s; }
+.ks-tears i:nth-child(3) { left: 34%; animation-delay: .7s; }
+.ks-tears i:nth-child(4) { left: 60%; animation-delay: 1.05s; }
+@keyframes tear { 0% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(120px); } }
+.ks-santa { height: 88%; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
+.ks-rig { height: 100%; aspect-ratio: 1; }
+.ks-right { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.ks-name { font-size: 20px; padding: 4px 16px; border-radius: 99px; background: #2b1a44; border: 3px solid #b36bff; color: #e8d6ff; }
+.ks-name.n-santa { background: var(--red); border-color: #fff; color: #fff; }
+.ks-bubble {
+  position: relative; width: 100%; min-height: 120px; padding: 18px 22px; border-radius: 24px;
+  background: #fff; color: #2b1a44; font-size: 25px; line-height: 1.55; text-align: left;
+  border: 5px solid #2b1a44; box-shadow: 0 8px 0 rgba(0,0,0,.35);
+}
+.ks-bubble::before { content: ""; position: absolute; left: -26px; top: 34px; border: 14px solid transparent; border-right: 16px solid #2b1a44; }
+.ks-bubble.b-santa { border-color: var(--red-d); color: var(--ink); background: var(--cream); }
+.ks-bubble.b-santa::before { border-right-color: var(--red-d); }
+.ks-foot { width: 100%; display: flex; justify-content: flex-end; align-items: center; min-height: 62px; }
+.ks-tap { font-size: 16px; opacity: .75; animation: floaty 1.4s ease-in-out infinite; }
+
+/* はしっこに ぴょこっと でる クロサンタ */
+.kuro-pop { position: fixed; left: 8px; bottom: 0; z-index: 36; height: 46vh; display: flex; align-items: flex-end; pointer-events: none; animation: kpIn .45s cubic-bezier(.2, 1.6, .4, 1); }
+.kuro-pop img { height: 100%; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); animation: ksShiver .12s linear infinite; }
+.kp-bubble { position: absolute; left: 85%; top: 6%; white-space: nowrap; background: #fff; color: #2b1a44; border: 4px solid #2b1a44; border-radius: 18px; padding: 8px 14px; font-size: 20px; }
+.kuro-pop.kp-out { animation: kpOut .45s ease forwards; }
+@keyframes kpIn { from { transform: translateY(100%); } }
+@keyframes kpOut { to { transform: translateY(110%); } }
+
+/* =============================================================
+   画面3 こびとの つみき（みえない こびと）
+   ============================================================= */
+.s3 .hint-card b { color: var(--gold); }
+.kobito-land {
+  position: relative; width: 100%; max-width: 400px; height: 220px; border-radius: 22px; overflow: hidden;
+  background: linear-gradient(#26508f 0 55%, #3fae6a 55% 100%); border: 4px solid rgba(255,255,255,.7);
+  box-shadow: inset 0 -20px 30px rgba(0,0,0,.2);
+}
+.kl-sky { position: absolute; left: 12%; top: 10%; font-size: 20px; animation: floaty 2s infinite; }
+.kl-house { position: absolute; right: 14%; top: 38%; font-size: 30px; }
+.kl-grass { position: absolute; font-size: 26px; transform-origin: 50% 100%; }
+.kl-grass.g1 { left: 10%; bottom: 10%; } .kl-grass.g2 { left: 36%; bottom: 26%; }
+.kl-grass.g3 { left: 62%; bottom: 8%; } .kl-grass.g4 { left: 80%; bottom: 30%; font-size: 20px; }
+.kl-grass.rustle { animation: rustle .6s ease-in-out; }
+@keyframes rustle { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-18deg); } 40% { transform: rotate(14deg); } 60% { transform: rotate(-10deg); } 80% { transform: rotate(6deg); } }
+.kl-steps { position: absolute; inset: 0; pointer-events: none; }
+.foot { position: absolute; font-size: 30px; opacity: .9; filter: drop-shadow(0 0 3px rgba(255,255,255,.7)); animation: footFade 1.6s ease forwards; }
+@keyframes footFade { 0% { opacity: 0; } 10% { opacity: .85; } 100% { opacity: 0; } }
+.kl-label { position: absolute; left: 10px; bottom: 6px; font-size: 13px; opacity: .8; }
+.kl-glass { position: absolute; right: 8px; bottom: 8px; width: 46px; height: 46px; border-radius: 50%; border: 3px solid #fff; background: rgba(0,0,0,.3); font-size: 22px; color: #fff; }
+.kb-bubble {
+  position: absolute; left: 50%; bottom: 46%; transform: translateX(-50%) scale(0); transform-origin: 50% 100%;
+  background: #fff; color: #2b4a2b; border: 3px solid #2b6a3b; border-radius: 16px; padding: 6px 12px;
+  font-size: 14px; line-height: 1.4; white-space: nowrap; opacity: 0; z-index: 3;
+}
+.kb-bubble.kb-show { animation: kbShow 4.2s ease forwards; }
+@keyframes kbShow { 0% { opacity: 0; transform: translateX(-50%) scale(.2); } 10% { opacity: 1; transform: translateX(-50%) scale(1.08); } 16%, 85% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; transform: translateX(-50%) scale(1); } }
+.papa-link { background: none; border: none; color: #fff; opacity: .55; font-size: 13px; text-decoration: underline; padding: 4px; }
+.sil-mini { transform: scale(.7); transform-origin: 50% 0; margin-bottom: -40px; }
+.scan-kobito { position: absolute; left: 0; right: 0; bottom: 0; height: 34%; z-index: 3; pointer-events: none;
+  background: linear-gradient(transparent, rgba(30, 90, 50, .55)); }
+.scan-kobito .kl-grass { font-size: 34px; }
+.kl-grass.sg1 { left: 6%; bottom: 6%; } .kl-grass.sg2 { left: 22%; bottom: 14%; } .kl-grass.sg3 { right: 8%; bottom: 8%; }
+.scan-kobito .kb-bubble { font-size: 20px; bottom: 105%; left: 50%; white-space: normal; width: max-content; max-width: 78vw; text-align: center; }
+.carry { position: fixed; inset: 0; z-index: 41; background: radial-gradient(circle at 50% 80%, #2f7a4a, #0d2a1c 75%); }
+.carry-title { position: absolute; top: 64px; left: 0; right: 0; text-align: center; font-size: 24px; animation: floaty 1.6s infinite; }
+.carry-ground { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; background: linear-gradient(#3fae6a, #2a7a48); }
+.carry-key { position: absolute; left: 105%; bottom: 24%; font-size: 56px; filter: drop-shadow(0 4px 4px rgba(0,0,0,.4)); }
+.carry-key.go { animation: carryKey 3.6s ease-out forwards, carryBob .28s ease-in-out infinite alternate; }
+@keyframes carryKey { to { left: 46%; } }
+@keyframes carryBob { from { margin-bottom: 0; transform: rotate(-8deg); } to { margin-bottom: 8px; transform: rotate(8deg); } }
+.carry-key.arrive { animation: keyArrive .8s cubic-bezier(.2, 1.6, .4, 1) forwards; left: 46%; }
+@keyframes keyArrive { to { transform: scale(2.4) translateY(-40px); } }
+.carry-bubble { left: 50%; bottom: 44%; font-size: 22px; }
+
+/* =============================================================
+   画面4 まちがいさがし
+   ============================================================= */
+.s4.land { gap: 16px; }
+.s4 .diff-col { flex: 1.7 1 0; }
+.diff-photo {
+  position: relative; width: 100%; height: calc(100dvh - 76px); max-height: 560px; border-radius: 16px; overflow: hidden;
+  background: #000; border: 4px solid #fff; box-shadow: 0 8px 20px rgba(0,0,0,.4); touch-action: none;
+}
+.dp-inner { position: absolute; inset: 0; transform-origin: 50% 50%; }
+.dp-inner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+#imgEdit { transition: opacity 1.4s ease, filter 1.4s ease; }
+#imgEdit.fade { opacity: 0; filter: blur(6px) brightness(1.6); }
+.dp-note { position: absolute; left: 8px; bottom: 6px; font-size: 12px; background: rgba(0,0,0,.45); padding: 2px 10px; border-radius: 99px; pointer-events: none; }
+.dp-ok { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 54px; color: var(--gold); text-shadow: 0 4px 0 var(--red-d), 0 0 20px rgba(0,0,0,.5); pointer-events: none; white-space: nowrap; }
+.dp-ok.pop-in { animation: okIn 1.6s ease forwards; }
+@keyframes okIn { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 0; } 15% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; } 25%, 75% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 100% { opacity: 0; } }
+.diff-side { gap: 8px; }
+.diff-count { font-size: 16px; opacity: .85; }
+.diff-count b { font-size: 22px; color: var(--gold); }
+.diff-turn { font-size: 26px; }
+.diff-turn .turn-name { font-size: 30px; }
+.diff-ask { font-size: 16px; line-height: 1.5; }
+.diff-ask b { color: var(--gold); }
+.diff-timer { width: 90%; height: 12px; border-radius: 99px; background: rgba(255,255,255,.25); overflow: hidden; }
+.dt-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #7be0a3, var(--green)); transition: width .2s linear; }
+.dt-fill.hint { background: var(--gold); width: 100% !important; animation: hintBlink 1s ease-in-out infinite; }
+@keyframes hintBlink { 50% { opacity: .4; } }
+.diff-hint { background: var(--gold); color: #6b3c00; border-radius: 16px; padding: 8px 14px; font-size: 16px; line-height: 1.4; }
+.diff-side .btn-xl { min-width: 0; width: 90%; }
+.diff-side #dFound:disabled { opacity: .5; }
+.demo-note { font-size: 11px; opacity: .6; }
+.diff-rules { position: fixed; inset: 0; z-index: 34; display: flex; align-items: center; justify-content: center; background: rgba(8, 16, 40, .75); }
+.dr-card { background: var(--cream); color: var(--ink); border-radius: 26px; padding: 20px 34px; text-align: center; border: 5px solid var(--gold); box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.dr-title { font-size: 28px; color: var(--red); margin-bottom: 6px; }
+.dr-list { text-align: left; font-size: 20px; line-height: 1.7; margin: 0 0 6px; padding-left: 1.4em; }
+.dr-list b { color: var(--red-d); }
+.dr-sub { font-size: 14px; opacity: .75; margin-bottom: 12px; }
+
+/* =============================================================
+   画面5 おいわい（Nest Hub ボタン）
+   ============================================================= */
+.song-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.song-btns .btn { font-size: 20px; padding: 12px 22px; min-height: 54px; }
+.btn-blue { background: linear-gradient(#7fdcfb, var(--blue)); color: #0b3a52; box-shadow: 0 6px 0 var(--blue-d), 0 10px 18px rgba(0,0,0,.3); }
+.btn-blue:active { box-shadow: 0 1px 0 var(--blue-d); }
+.s5 .col-l { position: relative; }
+.s5-kuro { position: absolute; right: -8px; bottom: -6px; height: 46%; filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); animation: ksSway 2.4s ease-in-out infinite; transform-origin: 50% 100%; }
+.s5 #hubNote { font-size: 12px; line-height: 1.5; opacity: .8; }
+.s5.hub-on .song-card, .s5.hub-on .big-title { display: none; }
+.s5.hub-on .song-btns .btn { font-size: 16px; min-height: 44px; padding: 8px 16px; }
+
+/* 管理画面：こびとの こえ・まちがいさがし */
+.a-kob { border-top: 1px dashed #ccc; padding: 8px 0; }
+.a-kob-when { font-size: 12px; color: #888; }
+.a-kob-line { font-size: 14px; margin: 2px 0 4px; }
+.a-diff { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed #ccc; }
+.a-diff-no { width: 52px; font-size: 13px; font-weight: 700; }
+.a-diff-slot { width: 110px; height: 70px; border: 2px dashed #9ab; border-radius: 8px; display: grid; place-items: center; font-size: 12px; color: #567; overflow: hidden; background: #f4f8fb; cursor: pointer; }
+.a-diff-slot.edit { border-color: #e08a8a; background: #fff4f4; color: #a55; }
+.a-diff-slot img { width: 100%; height: 100%; object-fit: cover; }
+.a-diff-arrow { color: #999; }
+.diff-side #dNext { font-size: 19px; padding: 12px 20px; white-space: nowrap; }
+
+/* こびとの てがみ（いんさつ用） */
+#kobitoLetter { position: fixed; inset: 0; z-index: 90; background: #555; overflow: auto; color: #3a2a1e; }
+.kl-bar { position: sticky; top: 0; display: flex; gap: 10px; justify-content: flex-end; padding: 8px; background: #333; }
+.kl-bar button { font-size: 16px; padding: 8px 16px; border-radius: 8px; border: none; }
+.kl-paper { width: min(680px, 94vw); margin: 16px auto; background: #fffdf5; padding: 34px 40px; border-radius: 6px; border: 3px dashed #7bb38a; text-align: center; font-family: var(--font); }
+.kl-head { font-size: 26px; color: #2f7a4a; margin-bottom: 16px; }
+.kl-body { font-size: 19px; line-height: 1.8; }
+.kl-body b { color: #c84646; }
+.kl-grid { display: grid; gap: 3px; width: 70%; max-width: 420px; margin: 18px auto; }
+.kl-grid i { aspect-ratio: 1; border: 1px solid #d9d0bd; border-radius: 3px; }
+.kl-grid i.on { background: #2f7a4a; border-color: #2f7a4a; }
+.kl-from { margin-top: 14px; font-size: 18px; text-align: right; }
+@media print {
+  body > *:not(#kobitoLetter) { display: none !important; }
+  html, body { background: #fff !important; }
+  #kobitoLetter { position: static; background: #fff; overflow: visible; }
+  .kl-bar { display: none; }
+  .kl-paper { border: 3px dashed #7bb38a; margin: 0 auto; width: 100%; }
+  .kl-grid i.on { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* サンタ（クロサンタと おなじ えがら） */
+.santa-img { display: block; height: 100%; width: auto; object-fit: contain; filter: drop-shadow(0 6px 10px rgba(0,0,0,.4)); user-select: none; -webkit-user-drag: none; }
+.letter-santa { height: min(62vh, 230px); font-size: 0 !important; display: flex; align-items: flex-end; flex: 0 0 auto; }
+.letter-santa.worried { animation: santaWorry .5s ease, santaBounce 1s .5s ease-in-out infinite; }
+@keyframes santaWorry { 0%, 100% { transform: none; } 20% { transform: translateX(-8px) rotate(-4deg); } 40% { transform: translateX(8px) rotate(4deg); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
+.end-santa { height: min(34vh, 150px); font-size: 0 !important; }
+.resume-emoji { height: 110px; font-size: 0 !important; display: flex; justify-content: center; }
+.eh-santa { display: inline-block; height: 28px; vertical-align: middle; filter: none; }
+.ks-char.mood-santa-smile img { animation: ksSway 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+.ks-char.mood-santa-komari img { animation: ksShiver .3s linear infinite; }

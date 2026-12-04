@@ -3,9 +3,7 @@
 // =============================================================
 import { CONFIG } from "../config.js";
 import * as store from "./storage.js";
-import { sfx, unlockAudio, getCtx } from "./audio.js";
-import { SantaRig, POSE_NAMES, POSE_LOOK } from "./santa-rig.js";
-import { compileSet, createSynth, grooveBar, cakeSVG, DECO_COUNT } from "./posegame.js";
+import { sfx, unlockAudio, getCtx, playKobito, stopKobito } from "./audio.js";
 import { startCamera, stopCamera } from "./camera.js";
 import { initAdmin } from "./admin.js";
 
@@ -64,6 +62,8 @@ function vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (
 // ---------- 画面遷移 ----------
 function goTo(n) {
   if (current.cleanup) { try { current.cleanup(); } catch (e) { console.warn(e); } }
+  if (activeScene) { try { activeScene.destroy(); } catch (e) {} activeScene = null; }
+  stopKobito();
   current = { cleanup: null, skip: null, cornerTap: null };
   overlayEl.innerHTML = "";
   overlayEl.className = "";
@@ -83,7 +83,7 @@ function goTo(n) {
     stageEl.innerHTML = `
       <section class="screen">
         <div class="resume-card">
-          <div class="resume-emoji">🎅</div>
+          <div class="resume-emoji">${santaImg("komari", "resume-santa")}</div>
           <div>あれれ？ がめんが うまく ひらけなかったよ</div>
           <button class="btn btn-green btn-xl" id="reloadBtn">もういちど よみこむ</button>
           <div class="papa-note">（パパへ）${esc(e && e.message)}</div>
@@ -97,6 +97,8 @@ function goTo(n) {
 }
 
 function skipCurrent() {
+  // クロサンタの せりふちゅうなら、まず せりふを とばす
+  if (activeScene) { activeScene.skip(); return; }
   if (current.skip) current.skip();
 }
 
@@ -135,6 +137,150 @@ function showUnlock(n, next) {
 }
 
 // =============================================================
+//  クロサンタ（わるもの）の えんしゅつ
+//  kuroScene(host, lines) … せりふを じゅんばんに だす。さいごに ボタン → resolve
+// =============================================================
+const KURO_IMG = { normal: "./assets/kuro-normal.png", giku: "./assets/kuro-giku.png", naki: "./assets/kuro-naki.png" };
+const SANTA_IMG = { smile: "./assets/santa-smile.png", komari: "./assets/santa-komari.png" };
+function santaImg(face = "smile", cls = "santa-img") { return `<img class="${cls}" src="${SANTA_IMG[face] || SANTA_IMG.smile}" alt="サンタ" draggable="false">`; }
+const fillVars = (t, vars = {}) => String(t ?? "").replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? vars[k] : m));
+let activeScene = null;
+
+function kuroFaceSound(face) {
+  if (face === "giku") sfx.giku();
+  else if (face === "naki") sfx.sob();
+  else sfx.guhuhu();
+}
+
+function kuroScene(host, lines, { vars = {}, doneLabel = "つぎへ すすむ！", entrance = "glitch" } = {}) {
+  return new Promise(resolve => {
+    const wrap = document.createElement("div");
+    wrap.className = "kuro-scene";
+    wrap.innerHTML = `
+      <div class="ks-flash"></div>
+      <div class="ks-left">
+        <div class="ks-char mood-normal" id="ksChar"><img id="ksImg" alt="クロサンタ" draggable="false">
+          <div class="ks-tears"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <div class="ks-right">
+        <div class="ks-name" id="ksName"></div>
+        <div class="ks-bubble" id="ksBubble"></div>
+        <div class="ks-foot">
+          <span class="ks-tap" id="ksTap">タッチで つぎへ ▶</span>
+          <button class="btn btn-gold btn-pulse hidden" id="ksDone">${esc(doneLabel)}</button>
+        </div>
+      </div>`;
+    host.appendChild(wrap);
+    // がぞうを さきに よみこむ（きりかえで ちらつかない ように）
+    [...Object.values(KURO_IMG), ...Object.values(SANTA_IMG)].forEach(src => { const i = new Image(); i.src = src; });
+
+    const charEl = $("#ksChar", wrap), img = $("#ksImg", wrap), bubble = $("#ksBubble", wrap);
+    let idx = -1, typing = null, full = "", typed = false, finished = false;
+
+    const finish = () => {
+      if (finished) return; finished = true;
+      clearInterval(typing);
+      wrap.classList.add("ks-out");
+      setTimeout(() => wrap.remove(), 350);
+      if (activeScene && activeScene.wrap === wrap) activeScene = null;
+      resolve();
+    };
+
+    const typeAll = () => {
+      clearInterval(typing); typed = true;
+      bubble.innerHTML = nl2br(full);
+      if (idx === lines.length - 1) {
+        $("#ksTap", wrap).classList.add("hidden");
+        $("#ksDone", wrap).classList.remove("hidden");
+      }
+    };
+
+    const show = i => {
+      idx = i;
+      const L = typeof lines[i] === "string" ? { text: lines[i] } : lines[i];
+      const isSanta = L.who === "santa";
+      full = fillVars(L.text, vars);
+      $("#ksName", wrap).textContent = isSanta ? "サンタ" : "クロサンタ";
+      $("#ksName", wrap).className = `ks-name ${isSanta ? "n-santa" : "n-kuro"}`;
+      bubble.className = `ks-bubble ${isSanta ? "b-santa" : "b-kuro"}`;
+      if (isSanta) {
+        const face = SANTA_IMG[L.face] ? L.face : "smile";
+        img.src = SANTA_IMG[face];
+        charEl.className = `ks-char mood-santa-${face}`;
+        void charEl.offsetWidth; charEl.classList.add("pop");
+        sfx.pikon();
+      } else {
+        const face = KURO_IMG[L.face] ? L.face : "normal";
+        img.src = KURO_IMG[face];
+        charEl.className = `ks-char mood-${face}`;
+        void charEl.offsetWidth; charEl.classList.add("pop");
+        kuroFaceSound(face);
+        if (face === "giku") vibrate([60, 40, 60]);
+      }
+      typed = false;
+      let n = 0;
+      bubble.innerHTML = "";
+      clearInterval(typing);
+      typing = setInterval(() => {
+        n++;
+        bubble.innerHTML = nl2br(full.slice(0, n));
+        if (n % 3 === 0 && !/\s/.test(full[n - 1] || "")) sfx.key(isSanta ? 5 + (n % 4) : n % 3);
+        if (n >= full.length) typeAll();
+      }, 55);
+    };
+
+    wrap.addEventListener("click", e => {
+      if (finished) return;
+      if (e.target.closest("#ksDone")) { sfx.pop(); finish(); return; }
+      if (!typed) { typeAll(); return; }
+      if (idx < lines.length - 1) { sfx.pop(); show(idx + 1); }
+    });
+
+    activeScene = { wrap, skip: finish, destroy: () => { clearInterval(typing); } };
+    if (entrance === "glitch") {
+      wrap.classList.add("ks-glitch");
+      sfx.glitch(); vibrate([30, 30, 30]);
+      setTimeout(() => wrap.classList.remove("ks-glitch"), 700);
+      setTimeout(() => !finished && show(0), 650);
+    } else {
+      setTimeout(() => !finished && show(0), 250);
+    }
+  });
+}
+
+// ちいさな クロサンタが はしっこに ぴょこっと でて ひとこと
+function kuroPop(host, face, text) {
+  const d = document.createElement("div");
+  d.className = `kuro-pop mood-${face}`;
+  d.innerHTML = `<img src="${KURO_IMG[face] || KURO_IMG.giku}" alt=""><div class="kp-bubble">${nl2br(text)}</div>`;
+  host.appendChild(d);
+  kuroFaceSound(face);
+  setTimeout(() => d.classList.add("kp-out"), 2300);
+  setTimeout(() => d.remove(), 2800);
+}
+
+// =============================================================
+//  みえない こびと：ちいさな ふきだし ＋ パパの ろくおん（たかい こえ）
+// =============================================================
+async function kobitoSay(key, bubbleEl) {
+  const text = (CONFIG.key2.kobito || {})[key] || "";
+  if (bubbleEl) {
+    bubbleEl.innerHTML = nl2br(text);
+    bubbleEl.classList.remove("kb-show"); void bubbleEl.offsetWidth; bubbleEl.classList.add("kb-show");
+  }
+  const blob = await store.getBlob(`kobito-${key}`);
+  if (blob) {
+    await Promise.race([playKobito(blob), sleep(12000)]);
+  } else {
+    // ろくおんが ないときは ピピピ と しゃべる
+    const n = Math.min(14, Math.max(5, Math.round(text.length / 3)));
+    sfx.chirp(n);
+    await sleep(Math.max(1600, text.length * 90));
+  }
+}
+
+// =============================================================
 //  画面0  スタート待機
 // =============================================================
 function screen0(el) {
@@ -145,7 +291,7 @@ function screen0(el) {
           <div class="s0-sub">サンタからの</div>
           <div class="s0-main">きんきゅう<br>ミッション</div>
         </div>
-        <div class="s0-deco">🎁 ⭐ 🎅 ⭐ 🎁</div>
+        <div class="s0-deco">🎁 ⭐ 🎁</div>
       </div>
       <div class="col col-r">
         <button class="touch-me" id="touchMe">
@@ -188,7 +334,7 @@ function screen1(el) {
         </div>
       </div>
       <div class="letter hidden" id="letter">
-        <div class="letter-santa">🎅</div>
+        <div class="letter-santa" id="letterSanta">${santaImg("smile")}</div>
         <div class="letter-side">
           <div class="letter-paper">
             <div class="letter-from">サンタより</div>
@@ -214,16 +360,28 @@ function screen1(el) {
   ring();
   const ringTimer = setInterval(ring, 1800);
 
-  let typingTimer = null;
-  let typedAll = false;
+  let typingTimer = null, kuroTimer = null, alive = true;
+  let typedAll = false, worried = false;
+  const setWorried = () => {
+    worried = true;
+    const ls = $("#letterSanta", el);
+    ls.innerHTML = santaImg("komari");
+    ls.classList.add("worried");
+    sfx.wrong();
+  };
   const finishTyping = () => {
     if (typedAll) return;
     typedAll = true;
     clearInterval(typingTimer);
     $("#letterBody", el).innerHTML = nl2br(CONFIG.opening.message);
+    if (!worried && CONFIG.opening.message.includes("たいへん")) setWorried();
     $("#tapNote", el).classList.add("hidden");
     $("#letterLocks", el).classList.remove("hidden");
-    setTimeout(() => $("#startMission", el)?.classList.remove("hidden"), 500);
+    // そこへ クロサンタが わりこんでくる！
+    kuroTimer = setTimeout(() => {
+      kuroScene($(".s1", el), CONFIG.kuro.opening, { doneLabel: "ミッション スタート！" })
+        .then(() => { if (alive) { sfx.correct(); goTo(2); } });
+    }, 1600);
   };
 
   const openMail = () => {
@@ -238,6 +396,7 @@ function screen1(el) {
     typingTimer = setInterval(() => {
       i++;
       body.innerHTML = nl2br(text.slice(0, i));
+      if (!worried && text.slice(0, i).includes("たいへん")) setWorried();
       if (i % 3 === 0 && text[i - 1] !== " " && text[i - 1] !== "\n") {
         // ぴこぴこ しゃべる音
         sfx.key(Math.floor(Math.random() * 4));
@@ -251,7 +410,7 @@ function screen1(el) {
   $("#startMission", el).addEventListener("click", () => { sfx.correct(); goTo(2); });
 
   return {
-    cleanup: () => { clearInterval(ringTimer); clearInterval(typingTimer); },
+    cleanup: () => { alive = false; clearInterval(ringTimer); clearInterval(typingTimer); clearTimeout(kuroTimer); },
     skip: () => goTo(2)
   };
 }
@@ -276,7 +435,7 @@ function screen2(el) {
           </div>`).join("")}
       </div>
       <div class="extra-hint ${state.misses >= 3 ? "" : "hidden"}" id="extraHint">
-        <div class="eh-title">🎅 サンタからの ついかヒント！</div>
+        <div class="eh-title">${santaImg("smile", "eh-santa")} サンタからの ついかヒント！</div>
         <div>${nl2br(CONFIG.key1.extraHintAfter3Misses)}</div>
       </div>
       </div>
@@ -406,50 +565,99 @@ function silhouetteHTML(rows) {
 
 function screen3(el) {
   const sil = getSilhouette();
+  const box = CONFIG.key2.boxPlace || "〇〇";
   el.innerHTML = `
     <section class="screen s3 land">
       <div class="col col-l">
         <div class="mission-head"><span class="mh-num">2</span><span>2つめの カギ</span></div>
-        <div class="big-title"><span class="grow">とっても おおきな</span><br>つみきを つくろう！</div>
+        <div class="big-title">こびとの つみき</div>
         <div class="hint-card">
           <span class="hc-icon">📦</span>
-          <span>${nl2br(CONFIG.key2.boxHint)}</span>
+          <span>「${esc(box)}」の はこを さがして、<br>なかの <b>てがみ</b>を よんでね！</span>
         </div>
-        <button class="btn btn-green btn-xl btn-pulse" id="done">できた！</button>
+        <button class="btn btn-green btn-xl btn-pulse" id="done">かたちが できた！</button>
       </div>
       <div class="col col-r">
-        <div class="sil-frame">
-          <div class="sil-label">⭐ この かたちを みんなで つくってね ⭐</div>
-          ${silhouetteHTML(sil.rows)}
+        <div class="kobito-land" id="kLand">
+          <div class="kl-sky">✨</div>
+          <div class="kl-house">🏠</div>
+          <div class="kl-grass g1">🌿</div><div class="kl-grass g2">🌱</div><div class="kl-grass g3">🌿</div><div class="kl-grass g4">🍄</div>
+          <div class="kl-steps" id="kSteps"></div>
+          <div class="kb-bubble" id="kLandBubble"></div>
+          <div class="kl-label">こびとの くに</div>
+          <button class="kl-glass" id="kGlass">🔍</button>
         </div>
+        <button class="papa-link" id="silToggle">てがみの かたちを みる</button>
+        <div class="sil-mini hidden" id="silMini">${silhouetteHTML(sil.rows)}</div>
       </div>
 
       <div class="scan hidden" id="scan">
         <video id="camVideo" playsinline muted></video>
         <div class="scan-fallback hidden" id="scanFallback">
-          <div class="sf-santa">🎅</div><div class="sf-scope">🔭</div>
+          <div class="sf-santa">🧩</div><div class="sf-scope">🔍</div>
         </div>
-        <div class="scan-top">サンタさんに みせてね！</div>
+        <div class="scan-top">こびとたちに みせてね！</div>
         <div class="scan-frame"><i></i><i></i><i></i><i></i><div class="laser"></div></div>
         <div class="scan-bottom">
-          <div class="scan-status" id="scanStatus">スキャンちゅう…</div>
+          <div class="scan-status" id="scanStatus">こびとが しらべてるよ…</div>
           <div class="scan-bar"><div class="scan-fill" id="scanFill"></div></div>
         </div>
-        <div class="scan-santa" id="scanSanta">
-          <div class="ss-rig" id="ssRig"></div>
-          <div class="ss-glass">🔍</div>
-          <div class="ss-bubble" id="ssBubble">どれどれ…</div>
+        <div class="scan-kobito">
+          <div class="kl-grass sg1">🌿</div><div class="kl-grass sg2">🌱</div><div class="kl-grass sg3">🌿</div>
+          <div class="kl-steps" id="sSteps"></div>
+          <div class="kb-bubble" id="scanBubble"></div>
         </div>
         <div class="scan-count hidden" id="scanCount"></div>
         <button class="scan-back" id="scanBack">もどる</button>
-        <div class="scan-perfect hidden" id="scanPerfect">ピピッ！<br><b>かんぺきじゃ！</b></div>
+        <div class="scan-perfect hidden" id="scanPerfect">ピピッ！<br><b>ぴったり！</b></div>
+      </div>
+
+      <div class="carry hidden" id="carry">
+        <div class="carry-title">こびとたちが カギを はこんで くるよ…</div>
+        <div class="carry-ground"></div>
+        <div class="kl-steps" id="cSteps"></div>
+        <div class="carry-key" id="carryKey">🔑</div>
+        <div class="kb-bubble carry-bubble" id="carryBubble"></div>
       </div>
     </section>`;
 
   const video = $("#camVideo", el);
   const scan = $("#scan", el);
-  let timer = null, beepTimer = null, startAt = 0, finished = false, scanning = false;
-  let ssRig = null, lastCount = -1;
+  let timer = null, beepTimer = null, stepTimer = null, startAt = 0, finished = false, scanning = false, alive = true, ready = false;
+  let lastCount = -1;
+
+  // ちいさな あしあとが テテテッと あるく（みえないけど いる！）
+  const walk = (host, fromX, toX, y = 70) => {
+    if (!host) return;
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      setTimeout(() => {
+        if (!alive) return;
+        const f = document.createElement("span");
+        f.className = "foot";
+        f.textContent = "👣";
+        const x = fromX + (toX - fromX) * (i / (n - 1));
+        f.style.left = `${x}%`; f.style.top = `${y + (i % 2 ? 4 : -4)}%`;
+        f.style.transform = `rotate(${toX > fromX ? 90 : -90}deg) scale(.5)`;
+        host.appendChild(f);
+        sfx.tiptoe();
+        setTimeout(() => f.remove(), 1600);
+      }, i * 170);
+    }
+  };
+  const rustle = host => {
+    const g = host?.querySelectorAll(".kl-grass");
+    if (!g || !g.length) return;
+    const t = g[Math.floor(Math.random() * g.length)];
+    t.classList.remove("rustle"); void t.offsetWidth; t.classList.add("rustle");
+  };
+  const ambient = (host, steps) => {
+    clearInterval(stepTimer);
+    stepTimer = setInterval(() => {
+      if (Math.random() < 0.5) rustle(host);
+      else { const a = 10 + Math.random() * 30; walk(steps, a, a + 40 + Math.random() * 20, 55 + Math.random() * 25); }
+    }, 1900);
+  };
 
   const stopScan = () => {
     clearInterval(timer); clearInterval(beepTimer);
@@ -457,32 +665,52 @@ function screen3(el) {
     scanning = false;
   };
 
-  const finish = () => {
+  // カギを はこんで くる → カギ②
+  const carryKey = async () => {
+    const c = $("#carry", el);
+    c.classList.remove("hidden");
+    const key = $("#carryKey", el);
+    key.classList.add("go");
+    walk($("#cSteps", el), 92, 50, 72);
+    setTimeout(() => alive && walk($("#cSteps", el), 70, 46, 76), 1300);
+    await Promise.all([kobitoSay("key", $("#carryBubble", el)), sleep(3200)]);
+    if (!alive) return;
+    key.classList.add("arrive");
+    sfx.perfect();
+    setTimeout(() => alive && showUnlock(2, 4), 900);
+  };
+
+  const finish = async () => {
     if (finished) return; finished = true;
     stopScan();
     $("#scanFill", el).style.width = "100%";
     $("#scanPerfect", el).classList.remove("hidden");
     $("#scanStatus", el).textContent = "かんりょう！";
     $("#scanCount", el).classList.add("hidden");
-    $("#scanSanta", el).classList.add("happy");
-    $("#ssBubble", el).textContent = "かんぺきじゃ！";
-    if (ssRig) { ssRig.pose("banzai"); ssRig.hop(); }
     sfx.perfect();
     vibrate([50, 50, 50]);
-    setTimeout(() => showUnlock(2, 4), 1600);
+    confetti.burst(window.innerWidth / 2, window.innerHeight * 0.4, 60);
+    await sleep(1100);
+    if (!alive) return;
+    $("#scanPerfect", el).classList.add("hidden");
+    await kobitoSay("ok", $("#scanBubble", el));
+    await sleep(500);
+    if (!alive) return;
+    scan.classList.add("hidden");
+    clearInterval(stepTimer);
+    carryKey();
   };
 
   const begin = async () => {
+    if (!ready || finished) return;
     sfx.pop();
     scan.classList.remove("hidden");
     scanning = true;
     $("#scanFill", el).style.width = "0%";
     $("#scanPerfect", el).classList.add("hidden");
-    $("#scanSanta", el).classList.remove("happy");
-    $("#ssBubble", el).textContent = "どれどれ…";
-    if (!ssRig) ssRig = new SantaRig($("#ssRig", el));
-    ssRig.pose("hohoho");
     lastCount = -1;
+    ambient($(".scan-kobito", el), $("#sSteps", el));
+    kobitoSay("scan", $("#scanBubble", el));
     try {
       await startCamera(video);
       if (!scanning) stopCamera(video); // 途中で もどった
@@ -491,12 +719,11 @@ function screen3(el) {
       video.classList.add("hidden");
     }
     startAt = performance.now();
-    const dur = CONFIG.key2.scanDurationMs || 5000;
+    const dur = CONFIG.key2.scanDurationMs || 6000;
     beepTimer = setInterval(() => sfx.scanBeep(), 500);
     timer = setInterval(() => {
       const p = Math.min(1, (performance.now() - startAt) / dur);
       $("#scanFill", el).style.width = `${p * 100}%`;
-      // さいごの 3びょうは カウントダウン
       const left = Math.ceil((dur - (performance.now() - startAt)) / 1000);
       if (left <= 3 && left >= 1 && left !== lastCount) {
         lastCount = left;
@@ -504,7 +731,6 @@ function screen3(el) {
         c.textContent = left;
         c.className = "scan-count pop-in";
         sfx.count();
-        if (left === 3) $("#ssBubble", el).textContent = "ふむふむ…";
       }
       if (p >= 1) finish();
     }, 50);
@@ -512,452 +738,251 @@ function screen3(el) {
 
   $("#done", el).addEventListener("click", begin);
   $("#scanBack", el).addEventListener("click", () => {
-    sfx.erase(); stopScan(); scan.classList.add("hidden");
+    sfx.erase(); stopScan(); stopKobito(); scan.classList.add("hidden");
+    ambient($("#kLand", el), $("#kSteps", el));
+  });
+  $("#silToggle", el).addEventListener("click", () => { sfx.pop(); $("#silMini", el).classList.toggle("hidden"); });
+  $("#kGlass", el).addEventListener("click", () => {
+    const b = $("#kLandBubble", el);
+    b.innerHTML = "ちいさすぎて<br>みえないよ〜！";
+    b.classList.remove("kb-show"); void b.offsetWidth; b.classList.add("kb-show");
+    sfx.chirp(6); rustle($("#kLand", el));
   });
 
+  // さいしょに クロサンタ「はこに かくしたぞ！」
+  kuroScene($(".s3", el), CONFIG.kuro.afterKey1, { vars: { box }, doneLabel: "はこを さがしに いく！" })
+    .then(() => {
+      if (!alive) return;
+      ready = true;
+      ambient($("#kLand", el), $("#kSteps", el));
+    });
+
   return {
-    cleanup: () => { stopScan(); if (ssRig) ssRig.destroy(); },
-    skip: () => { if (!finished) finish(); }
+    cleanup: () => { alive = false; stopScan(); clearInterval(stepTimer); stopKobito(); },
+    skip: () => { ready = true; if (!finished) { scan.classList.remove("hidden"); finish(); } }
   };
 }
 
 // =============================================================
-//  画面4  サンタからの ビデオでんわ ＆「まねまねポーズ クリスマスケーキ」
-//  （カメラは つかわない。がめん いっぱいに サンタを おおきく）
+//  画面4  カギ③  まちがいさがし（クロサンタが しゃしんに いたずら）
+//  しゃしんは 管理画面で とうろく（スマホの 中だけ）。なければ おためし用の え
 // =============================================================
-const POSE_PITCH = { kurutto: 1.2, banzai: 1, pachi: 1.12, disco: 1.25, flamingo: 0.9, hohoho: 0.8, kenken: 1.18, robot: 1.05, yukidaruma: 0.75, hoshi: 1.33, tonakai: 0.95, haa: 1.1 };
+const DIFF_MAX = 5;
+
+async function loadDiffPairs() {
+  const pairs = [];
+  for (let i = 1; i <= DIFF_MAX; i++) {
+    const [edit, orig] = await Promise.all([store.getBlob(`diff-edit-${i}`), store.getBlob(`diff-orig-${i}`)]);
+    if (edit && orig) pairs.push({ edit: URL.createObjectURL(edit), orig: URL.createObjectURL(orig), blob: true });
+  }
+  return { pairs, demo: pairs.length === 0 };
+}
 
 function screen4(el) {
-  const G = CONFIG.poseGame;
+  const names = getNames();
+  const hintSec = (CONFIG.key3 && CONFIG.key3.hintAfterSec) || 30;
   el.innerHTML = `
-    <section class="screen s4">
-      <div class="vcall" id="vcall">
-        <div class="vc-bg"></div>
-
-        <div class="vc-incoming" id="incoming">
-          <div class="vc-in-label">📹 ビデオでんわ</div>
-          <div class="vc-avatar">🎅</div>
-          <div class="vc-caller">サンタさん</div>
-          <div class="vc-decline-msg hidden" id="declineMsg">サンタ「でておくれ〜い！」</div>
-          <div class="vc-buttons">
-            <button class="vc-btn vc-no" id="decline"><span>📵</span>でない</button>
-            <button class="vc-btn vc-yes" id="answer"><span>📞</span>でる</button>
+    <section class="screen s4 land">
+      <div class="col col-l diff-col">
+        <div class="diff-photo" id="dPhoto">
+          <div class="dp-inner" id="dpInner">
+            <img id="imgOrig" alt="" draggable="false">
+            <img id="imgEdit" alt="" draggable="false">
           </div>
+          <div class="dp-note">2ほんの ゆびで おおきく できるよ</div>
+          <div class="dp-ok hidden" id="dpOk">せいかい！</div>
         </div>
+      </div>
+      <div class="col col-r diff-side">
+        <div class="mission-head"><span class="mh-num">3</span><span>3つめの カギ</span></div>
+        <div class="diff-count" id="dCount"></div>
+        <div class="diff-turn" id="dTurn"></div>
+        <div class="diff-ask" id="dAsk">しゃしんの <b>へんな ところ</b>を みつけて、<br><b>ほんもの</b>に タッチしてきてね！</div>
+        <div class="diff-timer"><div class="dt-fill" id="dtFill"></div></div>
+        <div class="diff-hint hidden" id="dHint">💡 ヒントタイム！<br>みんなで「あつい・つめたい」で おしえてあげて！</div>
+        <button class="btn btn-green btn-xl" id="dFound">みつけた！</button>
+        <div class="papa-note">ほんものに タッチできたら おしてね</div>
+        <button class="btn btn-gold hidden" id="dNext"></button>
+      </div>
 
-        <div class="vc-live hidden" id="live">
-          <div class="pg" id="pg">
-            <div class="pg-stage call" id="pgStage">
-              <div class="pg-beam pg-beam-l"></div>
-              <div class="pg-beam pg-beam-r"></div>
-              <div class="pg-floor"></div>
-              <div class="pg-phase hidden" id="pgPhase"></div>
-              <div class="pg-setlabel" id="pgSetLabel"></div>
-              <div class="pg-cake" id="pgCake">${cakeSVG()}</div>
-              <div class="pg-gauge"><div class="pg-gauge-fill" id="pgGauge"></div></div>
-              <div class="pg-posebg" id="pgPoseBg"><span id="pgPoseIcon"></span></div>
-              <div class="pg-santa" id="pgSanta"></div>
-              <div class="pg-posename" id="pgPoseName"></div>
-              <div class="pg-next hidden" id="pgNext"></div>
-              <div class="pg-tick-num hidden" id="pgTick"></div>
-              <div class="pg-keep hidden" id="pgKeep">キープ！</div>
-              <div class="pg-count hidden" id="pgCount"></div>
-              <div class="pg-tame hidden" id="pgTame">ためて〜〜…</div>
-              <div class="pg-fake hidden" id="pgFake"></div>
-              <div class="pg-flash" id="pgFlash"></div>
-              <div class="pg-done hidden" id="pgDone">🎂 ケーキ かんせい！<br><b>メリークリスマス！</b></div>
-            </div>
-            <div class="pg-rhythm hidden" id="pgRhythm">
-              <div class="pg-track" id="pgTrack"></div>
-            </div>
-          </div>
-
-          <div class="vc-win" id="vcWin"><span class="vc-win-face">🎅</span><span>サンタ</span><span class="vc-rec">● つうわちゅう</span></div>
-
-          <div class="vc-talk hidden" id="talkBox">
-            <div class="vc-bubble" id="bubble"></div>
-            <button class="btn btn-green" id="talkNext">つぎへ ▶</button>
-          </div>
-
-          <div class="vc-card hidden" id="rules">
-            <div class="rules-title">あそびかた</div>
-            <div class="rules-row">
-            <div class="rule"><span class="rn">1</span><span class="ri">👀</span><span>まずは サンタが おどるよ！<br>よく みてね</span></div>
-            <div class="rule"><span class="rn">2</span><span class="ri">🙌</span><span>がめんが きんいろに なったら<br><b>サンタと いっしょに</b><br>5にんで おどろう！</span></div>
-            </div>
-            <div class="rules-note">ポーズを きめるたびに<br>🎂 ケーキが できあがっていくよ！</div>
-            <button class="btn btn-red btn-xl btn-pulse" id="go">わかった！<br>スタート！</button>
-          </div>
-
-          <div class="vc-card warp-card hidden" id="warpWait">
-            <div class="warp-tv">📺</div>
-            <div class="warp-side">
-              <div class="rules-title">テレビに ワープ！</div>
-              <div class="warp-step"><span class="rn">1</span>テレビを つけてね</div>
-              <div class="warp-step"><span class="rn">2</span>パパに つないで もらってね</div>
-              <div class="rules-note">テレビに うつったら ボタンを おしてね！</div>
-              <button class="btn btn-red btn-xl btn-pulse" id="warpBtn">✨ ワープ！</button>
-            </div>
-          </div>
-          <div class="warp-fx hidden" id="warpFx"><div class="warp-ring"></div><div class="warp-ring r2"></div><div class="warp-text">シュワーン！</div></div>
+      <div class="diff-rules hidden" id="dNoPhoto">
+        <div class="dr-card">
+          <div class="dr-title">📸 しゃしんが まだ ありません</div>
+          <div class="dr-sub" style="font-size:16px;opacity:1">（パパへ）管理画面「7. まちがいさがしの しゃしん」で<br>もとの写真と いたずら写真を とうろく してください。<br>本番前の 練習なら「強制クリア」で 先へ すすめます。</div>
+        </div>
+      </div>
+      <div class="diff-rules hidden" id="dRules">
+        <div class="dr-card">
+          <div class="dr-title">📸 まちがいさがし</div>
+          <ol class="dr-list">
+            <li>じゅんばんに <b>1にん 1もん</b>！</li>
+            <li>しゃしんの <b>へんな ところ</b>を みつけたら…</li>
+            <li>おへやの <b>ほんもの</b>に タッチしてこよう！</li>
+          </ol>
+          <div class="dr-sub">こまったら、みんなで ヒントを だしてあげてね</div>
+          <button class="btn btn-red btn-xl btn-pulse" id="dStart">はじめる！</button>
         </div>
       </div>
     </section>`;
 
-  document.body.classList.add("in-call");
-  let alive = true;
-  let ringTimer = null, raf = null, synth = null, rig = null;
-  let phase = "ring", decoCount = 0;
-  let poseMusic = null, stopPoseMusic = () => {};
-  // まねまねポーズの 曲を さきに よみこんでおく
-  (async () => {
-    try {
-      const url = G.music && G.music.file;
-      if (!url) return;
-      const res = await fetch(url);
-      const buf = await res.arrayBuffer();
-      const c = getCtx();
-      poseMusic = await new Promise((ok, ng) => { const pr = c.decodeAudioData(buf, ok, ng); if (pr && pr.then) pr.then(ok, ng); });
-    } catch (e) { console.warn("pose music", e); poseMusic = null; }
-  })();
-  const show = (id, on = true) => $("#" + id, el).classList.toggle("hidden", !on);
-  const later = (fn, ms) => setTimeout(() => alive && fn(), ms);
-  const stage = $("#pgStage", el);
+  let pairs = [], qi = 0, alive = true, phase = "intro", tick = null, qStart = 0, hinted = false, demo = false;
+  const urls = [];
 
-  // ---- ちゃくしん ----
-  const ring = () => { sfx.ring(); vibrate([200, 100, 200]); };
-  ring();
-  ringTimer = setInterval(ring, 1800);
-  $("#decline", el).addEventListener("click", () => { sfx.wrong(); show("declineMsg"); shake($("#incoming", el)); });
-  $("#answer", el).addEventListener("click", () => {
-    clearInterval(ringTimer);
-    sfx.correct();
-    phase = "talk";
-    show("incoming", false);
-    show("live");
-    rig = new SantaRig($("#pgSanta", el));
-    rig.pose("hohoho");
-    talk(G.talk.concat(G.warpTalk || []), () => {
-      rig.pose("idle");
-      show("warpWait");
-      sfx.pikon();
-    });
-  });
-
-  // ---- テレビに ワープ ----
-  $("#warpBtn", el).addEventListener("click", () => {
-    show("warpWait", false);
-    phase = "warp";
-    sfx.whoosh();
-    later(() => sfx.unlock(), 250);
-    vibrate([40, 30, 80]);
-    const fx = $("#warpFx", el);
-    fx.classList.remove("hidden");
-    rig.pose("yukidaruma");
-    later(() => { rig.pose("hoshi"); rig.hop(); confetti.burst(window.innerWidth / 2, window.innerHeight * 0.45, 80); }, 900);
-    later(() => {
-      fx.classList.add("hidden");
-      rig.pose("banzai");
-      talk(G.afterWarpTalk || [], () => { rig.pose("idle"); show("rules"); sfx.pikon(); });
-    }, 1700);
-  });
-
-  // ---- サンタの せりふ ----
-  function talk(lines, done, lastLabel = "つぎへ ▶") {
-    let i = 0;
-    const bubble = $("#bubble", el);
-    const btn = $("#talkNext", el);
-    show("talkBox");
-    show("vcWin");
-    const say = () => {
-      bubble.innerHTML = nl2br(lines[i].replace(/\{song\}/g, CONFIG.key3.songTitle));
-      bubble.classList.remove("pop-in"); void bubble.offsetWidth; bubble.classList.add("pop-in");
-      [0, 120, 240].forEach(d => later(() => sfx.key(Math.floor(Math.random() * 5)), d));
-      if (rig) { rig.pose(i % 2 ? "pachi" : "hohoho"); }
-      btn.innerHTML = i === lines.length - 1 ? lastLabel : "つぎへ ▶";
-    };
-    btn.onclick = () => {
-      sfx.pop();
-      i++;
-      if (i < lines.length) say(); else { btn.onclick = null; show("talkBox", false); show("vcWin", false); done(); }
-    };
-    say();
-  }
-
-  $("#go", el).addEventListener("click", () => {
-    sfx.correct();
-    show("rules", false);
-    startGame();
-  });
-
-  // ---- ポーズの みせかた ----
-  function showPose(pose, strong) {
-    rig.pose(pose);
-    rig.hop();
-    const look = POSE_LOOK[pose] || { icon: "", color: "#fff" };
-    const bg = $("#pgPoseBg", el);
-    bg.style.setProperty("--pc", look.color);
-    $("#pgPoseIcon", el).textContent = look.icon;
-    bg.classList.remove("show", "strong"); void bg.offsetWidth;
-    bg.classList.add("show");
-    if (strong) bg.classList.add("strong");
-    const name = $("#pgPoseName", el);
-    name.textContent = POSE_NAMES[pose] || "";
-    name.style.setProperty("--pc", look.color);
-    name.classList.remove("pop-in"); void name.offsetWidth; name.classList.add("pop-in");
-  }
-  function clearPose() {
-    rig.pose("idle");
-    $("#pgPoseBg", el).classList.remove("show", "strong");
-    $("#pgPoseName", el).textContent = "";
-  }
-  function setPhase(mode) {
-    stage.classList.toggle("call", mode === "call");
-    stage.classList.toggle("resp", mode === "resp");
-    const ph = $("#pgPhase", el);
-    show("pgPhase");
-    ph.className = `pg-phase ${mode} pop-in`;
-    ph.innerHTML = mode === "call" ? "👀 サンタが おどるよ！" : "🙌 サンタと いっしょに！";
-  }
-
-  let seg = null;
-  function drawTrack(hits, len, mode) {
-    const track = $("#pgTrack", el);
-    let html = "";
-    for (let b = 0; b < len; b++) html += `<span class="pg-tick ${b % 4 === 0 ? "bar" : ""}" style="left:${(b / len) * 100}%"></span>`;
-    hits.forEach((h, i) => {
-      const look = POSE_LOOK[h.pose] || { icon: "★", color: "#fff" };
-      const icon = mode === "call" ? "？" : look.icon;
-      html += `<span class="pg-dot ${mode}" data-i="${i}" style="left:${(h.pos / len) * 100}%;--dot:${look.color}"><i>${icon}</i></span>`;
-    });
-    html += `<span class="pg-playhead" id="pgPlayhead"></span>`;
-    track.innerHTML = html;
-    $("#pgRhythm", el).className = `pg-rhythm ${mode}`;
-  }
-  function revealDot(i, pose) {
-    const d = el.querySelector(`.pg-dot[data-i="${i}"]`);
-    if (!d) return;
-    const look = POSE_LOOK[pose] || { icon: "★" };
-    d.querySelector("i").textContent = look.icon;
-    d.classList.remove("hit"); void d.offsetWidth; d.classList.add("hit");
-  }
-  function flash() {
-    const f = $("#pgFlash", el);
-    f.classList.remove("go"); void f.offsetWidth; f.classList.add("go");
-  }
-  function addDeco(n = 2) {
-    for (let k = 0; k < n; k++) {
-      const d = el.querySelector(`.deco[data-i="${decoCount}"]`);
-      if (d) d.classList.add("on");
-      decoCount++;
+  // ---- ピンチで おおきく ----
+  const photo = $("#dPhoto", el), inner = $("#dpInner", el);
+  const pts = new Map();
+  let zs = 1, zx = 0, zy = 0, pinch0 = null, pan0 = null, lastTap = 0;
+  const applyZoom = () => {
+    const w = photo.clientWidth, h = photo.clientHeight;
+    const mx = (w * (zs - 1)) / 2, my = (h * (zs - 1)) / 2;
+    zx = Math.max(-mx, Math.min(mx, zx)); zy = Math.max(-my, Math.min(my, zy));
+    inner.style.transform = `translate(${zx}px, ${zy}px) scale(${zs})`;
+  };
+  const resetZoom = () => { zs = 1; zx = zy = 0; applyZoom(); };
+  photo.addEventListener("pointerdown", e => {
+    photo.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), s: zs };
+    } else if (pts.size === 1) {
+      pan0 = { x: e.clientX, y: e.clientY, zx, zy };
+      const now = performance.now();
+      if (now - lastTap < 300) { zs = zs > 1 ? 1 : 2.2; zx = zy = 0; applyZoom(); }
+      lastTap = now;
     }
-    $("#pgGauge", el).style.height = `${Math.min(100, (decoCount / DECO_COUNT) * 100)}%`;
-    const cake = $("#pgCake", el);
-    cake.classList.remove("boing"); void cake.offsetWidth; cake.classList.add("boing");
-    if (decoCount >= 11) el.querySelector(".cake-cream").classList.add("on");
-  }
-
-  function startGame() {
-    phase = "game";
-    synth = createSynth();
-    runSet(0, () => {
-      show("pgRhythm", false); show("pgPhase", false);
-      synth.tada(getCtx().currentTime + 0.05);
-      later(() => talk(G.halfTalk, () => runSet(1, finale), "スタート！"), 700);
-    });
-  }
-
-  function runSet(si, onDone) {
-    const set = G.sets[si];
-    const comp = compileSet(set, 0, 5);
-    const c = getCtx();
-    const spb = 60 / (set.bpm || G.music?.bpm || 120);
-    // 映像の ズレ ちょうせい（管理画面）：＋で 映像を おそく、−で はやく
-    const lat = Math.min(0.2, (c.outputLatency || 0) + (c.baseLatency || 0) || 0.04) + (Number(store.load("videoOffsetMs", 0)) || 0) / 1000;
-    const t0 = c.currentTime + 0.35;
-    const totalBars = Math.ceil(comp.beats / 4);
-    // 曲（mp3）が 読めていれば、サビの いちから ながす（譜面と ぴったり あう）
-    let musicSrc = null, musicGain = null;
-    if (poseMusic && set.startSec != null) {
-      musicGain = c.createGain(); musicGain.gain.value = 0.9; musicGain.connect(c.destination);
-      musicSrc = c.createBufferSource(); musicSrc.buffer = poseMusic; musicSrc.connect(musicGain);
-      musicSrc.start(t0, set.startSec);
-      const end = t0 + comp.beats * spb;
-      musicGain.gain.setValueAtTime(0.9, end);
-      musicGain.gain.linearRampToValueAtTime(0, end + 1.2);
-      musicSrc.stop(end + 1.3);
-      stopPoseMusic = () => { try { musicGain.gain.cancelScheduledValues(c.currentTime); musicGain.gain.setTargetAtTime(0, c.currentTime, 0.05); musicSrc.stop(c.currentTime + 0.3); } catch (e) {} };
+  });
+  photo.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2 && pinch0) {
+      const [a, b] = [...pts.values()];
+      zs = Math.max(1, Math.min(4, pinch0.s * Math.hypot(a.x - b.x, a.y - b.y) / (pinch0.d || 1)));
+      applyZoom();
+    } else if (pts.size === 1 && pan0 && zs > 1) {
+      zx = pan0.zx + (e.clientX - pan0.x); zy = pan0.zy + (e.clientY - pan0.y); applyZoom();
     }
-    const items = comp.items.map(it => ({ ...it, t: t0 + it.beat * spb, a: false, v: false }));
-    let barSched = 0, lastBeat = -1;
-    $("#pgSetLabel", el).innerHTML = `${esc(set.title)}<small>${esc(set.subtitle)}</small>`;
-    $("#pgTrack", el).innerHTML = "";
-    show("pgRhythm");
-    clearPose();
+  });
+  const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = null; if (pts.size === 1) { const p = [...pts.values()][0]; pan0 = { x: p.x, y: p.y, zx, zy }; } };
+  photo.addEventListener("pointerup", up);
+  photo.addEventListener("pointercancel", up);
 
-    const audio = (it, t) => {
-      if (it.kind === "count") synth.count(t, it.n === 3);
-      else if (it.kind === "tick") synth.tick(t, it.n);
-      else if (it.kind === "callHit") synth.ho(t, POSE_PITCH[it.pose] || 1);
-      else if (it.kind === "respHit") synth.pose(t);
-    };
-    const visual = it => {
-      switch (it.kind) {
-        case "count": {
-          const cnt = $("#pgCount", el);
-          cnt.classList.remove("hidden");
-          cnt.textContent = ["3", "2", "1", "スタート！"][it.n];
-          cnt.className = "pg-count pop-in" + (it.n === 3 ? " go" : "");
-          break;
-        }
-        case "callStart":
-          show("pgCount", false); show("pgFake", false); show("pgTame", false);
-          clearPose();
-          setPhase("call");
-          drawTrack(it.hits, it.len, "call");
-          seg = { start: it.t, len: it.len };
-          break;
-        case "tick": {
-          // 「1」「2」：サンタは ちょっと かがんで じゅんび
-          if (it.n === 1) clearPose();
-          rig.prep();
-          show("pgKeep", false);
-          const tk = $("#pgTick", el);
-          tk.textContent = it.n;
-          tk.className = `pg-tick-num ${it.phase} pop-in`;
-          break;
-        }
-        case "keep": {
-          show("pgTick", false);
-          const kp = $("#pgKeep", el);
-          kp.className = "pg-keep pop-in";
-          break;
-        }
-        case "callHit":
-          show("pgTick", false);
-          showPose(it.pose, false);
-          revealDot(it.i, it.pose);
-          break;
-        case "tame": show("pgTame"); break;
-        case "respStart":
-          clearPose();
-          setPhase("resp");
-          drawTrack(it.hits, it.len, "resp");
-          seg = { start: it.t, len: it.len };
-          show("pgTame", false);
-          break;
-        case "preview": {
-          const look = POSE_LOOK[it.pose] || { icon: "", color: "#fff" };
-          const nx = $("#pgNext", el);
-          nx.style.setProperty("--pc", look.color);
-          nx.innerHTML = `<small>つぎは</small><span>${look.icon}</span>`;
-          nx.className = "pg-next pop-in";
-          break;
-        }
-        case "respHit":
-          show("pgNext", false); show("pgTick", false);
-          showPose(it.pose, true);
-          revealDot(it.i, it.pose);
-          flash();
-          vibrate(20);
-          { const r = $("#pgCake", el).getBoundingClientRect(); confetti.burst(r.left + r.width / 2, r.top + r.height / 2, 12); }
-          break;
-        case "fakeResp": {
-          const f = $("#pgFake", el);
-          f.innerHTML = "ハックション〜！<br><b>まねしちゃ ダメ〜！</b><br><small>ひっかかった こは いるかな？</small>";
-          f.className = "pg-fake pop-in";
-          sfx.moved();
-          break;
-        }
-        case "phraseEnd":
-          clearPose();
-          show("pgNext", false); show("pgTick", false); show("pgKeep", false);
-          if (it.who.type !== "fake") addDeco(2);
-          break;
+  const setTurn = () => {
+    const i = qi % names.length;
+    $("#dCount", el).innerHTML = `もんだい <b>${qi + 1}</b> / ${pairs.length}`;
+    $("#dTurn", el).innerHTML = `<span class="turn-name c-${KID_COLORS[i]}">${esc(names[i])}</span>の ばん！`;
+    const t = $("#dTurn", el); t.classList.remove("pop-in"); void t.offsetWidth; t.classList.add("pop-in");
+  };
+
+  const startQ = () => {
+    phase = "play";
+    const p = pairs[qi];
+    resetZoom();
+    $("#imgOrig", el).src = p.orig;
+    const ed = $("#imgEdit", el);
+    ed.classList.remove("fade");
+    ed.src = p.edit;
+    $("#dpOk", el).classList.add("hidden");
+    $("#dHint", el).classList.add("hidden");
+    $("#dNext", el).classList.add("hidden");
+    $("#dFound", el).classList.remove("hidden");
+    $("#dFound", el).disabled = false;
+    $("#dAsk", el).classList.remove("hidden");
+    setTurn();
+    sfx.pikon();
+    hinted = false;
+    qStart = performance.now();
+    $("#dtFill", el).className = "dt-fill";
+    clearInterval(tick);
+    tick = setInterval(() => {
+      const p2 = Math.min(1, (performance.now() - qStart) / (hintSec * 1000));
+      $("#dtFill", el).style.width = `${(1 - p2) * 100}%`;
+      if (p2 >= 1 && !hinted) {
+        hinted = true;
+        const h = $("#dHint", el);
+        h.classList.remove("hidden"); h.classList.add("pop-in");
+        $("#dtFill", el).classList.add("hint");
+        sfx.pikon();
       }
-    };
+    }, 200);
+  };
 
-    const loop = () => {
+  const found = () => {
+    if (phase !== "play") return;
+    phase = "found";
+    clearInterval(tick);
+    $("#dFound", el).disabled = true;
+    resetZoom();
+    // いたずらが ふわっと きえて、もとの しゃしんに もどる
+    $("#imgEdit", el).classList.add("fade");
+    const ok = $("#dpOk", el);
+    ok.classList.remove("hidden"); ok.classList.add("pop-in");
+    sfx.correct();
+    vibrate([40, 40, 80]);
+    const r = photo.getBoundingClientRect();
+    confetti.burst(r.left + r.width / 2, r.top + r.height / 2, 70);
+    const lines = CONFIG.kuro.found || ["ギクッ！"];
+    setTimeout(() => alive && kuroPop($(".s4", el), "giku", lines[qi % lines.length]), 700);
+    setTimeout(() => {
       if (!alive) return;
-      const now = c.currentTime;
-      // 曲が ないときだけ、合成の ジングルベルで ながす
-      while (!musicSrc && barSched < totalBars && t0 + barSched * 4 * spb < now + 0.3) {
-        if (barSched >= 1) grooveBar(synth, t0 + barSched * 4 * spb, spb, barSched - 1, si);
-        else for (let b = 0; b < 4; b++) synth.bell(t0 + b * spb, true);
-        barSched++;
+      $("#dFound", el).classList.add("hidden");
+      const nb = $("#dNext", el);
+      if (qi < pairs.length - 1) {
+        const ni = (qi + 1) % names.length;
+        nb.innerHTML = `つぎは ${esc(names[ni])}の ばん！ ▶`;
+      } else {
+        nb.innerHTML = "ぜんぶ みつけた！ 🔑";
       }
-      let done = true;
-      for (const it of items) {
-        if (!it.a && it.t < now + 0.12) { it.a = true; audio(it, Math.max(it.t, now)); }
-        if (!it.v && now - lat >= it.t) { it.v = true; visual(it); }
-        if (!it.v) done = false;
-      }
-      const vnow = now - lat;
-      const beatNo = Math.floor((vnow - t0) / spb);
-      if (beatNo !== lastBeat && beatNo >= 0) { lastBeat = beatNo; rig.bob(); }
-      if (seg) {
-        const p = Math.max(0, Math.min(1, (vnow - seg.start) / (seg.len * spb)));
-        const ph = el.querySelector("#pgPlayhead");
-        if (ph) ph.style.left = `${p * 100}%`;
-      }
-      if (done) { raf = null; seg = null; stopPoseMusic = () => {}; show("pgTick", false); show("pgKeep", false); onDone(); return; }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-  }
+      nb.classList.remove("hidden");
+    }, 1800);
+  };
 
-  // ---- ケーキ かんせい ----
-  function finale() {
-    phase = "finale";
-    stopGame();
-    show("pgCount", false); show("pgTame", false); show("pgFake", false); show("pgRhythm", false); show("pgPhase", false); show("pgNext", false);
-    while (decoCount < DECO_COUNT) addDeco(1);
-    el.querySelector(".cake-cream").classList.add("on");
-    $("#pgCake", el).classList.add("done");
-    stage.classList.remove("call", "resp");
-    stage.classList.add("finale");
-    showPose("hoshi", true);
-    show("pgDone");
-    sfx.fanfare();
-    confetti.rain(4000);
-    later(() => {
-      show("pgDone", false);
-      $("#pgCake", el).classList.remove("done");
-      stage.classList.remove("finale");
-      clearPose();
-      rig.pose("hohoho");
-      talk(G.clearTalk, () => { rig.pose("banzai"); showUnlock(3, 5); }, "🔑 カギを あける！");
-    }, 3200);
-  }
+  const next = () => {
+    sfx.pop();
+    if (qi < pairs.length - 1) { qi++; startQ(); }
+    else { phase = "done"; clearInterval(tick); showUnlock(3, 5); }
+  };
 
-  function stopGame() {
-    if (raf) cancelAnimationFrame(raf);
-    raf = null;
-    stopPoseMusic(); stopPoseMusic = () => {};
-    if (synth) { synth.stop(); synth = null; }
-  }
+  $("#dFound", el).addEventListener("click", found);
+  $("#dNext", el).addEventListener("click", next);
+  $("#dStart", el).addEventListener("click", () => {
+    sfx.correct();
+    $("#dRules", el).classList.add("hidden");
+    startQ();
+  });
+
+  // よみこみ → クロサンタ「しゃしんに いたずら したぞ！」→ ルール
+  const loaded = loadDiffPairs().then(r => {
+    pairs = r.pairs; demo = r.demo;
+    r.pairs.forEach(p => { if (p.blob) urls.push(p.edit, p.orig); });
+    if (!alive) return;
+    if (demo) { $("#dNoPhoto", el).classList.remove("hidden"); return; }
+    // はじまる まえは 1もんめの しゃしんを みせておく
+    $("#imgOrig", el).src = pairs[0].orig;
+    $("#imgEdit", el).src = pairs[0].edit;
+    return kuroScene($(".s4", el), CONFIG.kuro.afterKey2, { doneLabel: "まちがいさがしを する！" });
+  });
+  loaded.then(() => {
+      if (!alive || demo) return;
+      $("#dRules", el).classList.remove("hidden");
+      $("#dRules", el).classList.add("pop-in");
+    });
 
   return {
-    cleanup: () => {
-      document.body.classList.remove("in-call");
-      alive = false;
-      clearInterval(ringTimer);
-      stopGame();
-      if (rig) rig.destroy();
-    },
+    cleanup: () => { alive = false; clearInterval(tick); urls.forEach(u => URL.revokeObjectURL(u)); },
     skip: () => {
-      if (phase === "finale") return;
-      clearInterval(ringTimer);
-      show("incoming", false); show("rules", false); show("talkBox", false); show("vcWin", false); show("warpWait", false); show("warpFx", false);
-      show("live");
-      if (!rig) rig = new SantaRig($("#pgSanta", el));
-      finale();
+      loaded.then(() => {
+        if (!alive) return;
+        $("#dRules", el).classList.add("hidden");
+        $("#dNoPhoto", el).classList.add("hidden");
+        phase = "done"; clearInterval(tick); showUnlock(3, 5);
+      });
     }
   };
 }
 
 // =============================================================
-//  画面5  カギ③  みんなで うたおう（じかんで たまる ゲージ）
+//  画面5  おいわいの うた（YouTube：Nest Hub か この スマホ）
 // =============================================================
 const ORNAMENTS = [
   [50, 30, "red"], [42, 42, "gold"], [58, 44, "blue"], [35, 56, "pink"], [52, 58, "red"],
@@ -984,7 +1009,7 @@ export function youtubeId(url) {
 }
 export function songVideo() {
   const saved = store.load("songVideo", null);
-  return saved && saved.id ? saved : { id: youtubeId(CONFIG.key3.youtube), title: CONFIG.key3.songTitle };
+  return saved && saved.id ? saved : { id: youtubeId(CONFIG.song.youtube), title: CONFIG.song.songTitle };
 }
 
 let ytApiPromise = null;
@@ -1009,12 +1034,17 @@ function screen5(el) {
     <section class="screen s5 land">
       <div class="col col-l">
         <div class="tree-wrap" id="treeWrap">${treeSVG()}<div class="notes" id="notes"></div></div>
+        <img class="s5-kuro" src="${KURO_IMG.naki}" alt="">
       </div>
       <div class="col col-r">
         <div class="mission-head"><span class="mh-num">🎉</span><span>おいわい</span></div>
-        <div class="big-title">サンタさんに おれいの うたを とどけよう！</div>
+        <div class="big-title">クロサンタも いっしょに<br>みんなで うたおう！</div>
         <div class="song-card">🎵「${esc(video.title || "クリスマスソング")}」🎵</div>
-        <button class="btn btn-red btn-xl btn-pulse" id="sing">▶ うたの どうがを ながす</button>
+        <div class="song-btns">
+          <button class="btn btn-red btn-pulse" id="singHub">📺 Nest Hub で ながす</button>
+          <button class="btn btn-blue" id="sing">▶ この スマホで ながす</button>
+        </div>
+        <div class="papa-note hidden" id="hubNote">（パパへ）YouTube が ひらいたら、右上の キャストボタンで Nest Hub を えらんでね。<br>うたい おわったら この がめんに もどって ↓ を おしてね</div>
         <button class="btn btn-green hidden" id="singDone">うたい おわった！</button>
         <div class="delivered hidden" id="delivered">すてきな うたごえが<br>とどいたよ！</div>
       </div>
@@ -1052,7 +1082,8 @@ function screen5(el) {
   const finish = () => {
     if (finished) return; finished = true;
     closeVideo();
-    $("#sing", el).classList.add("hidden");
+    $(".song-btns", el).classList.add("hidden");
+    $("#hubNote", el).classList.add("hidden");
     $("#singDone", el).classList.add("hidden");
     $("#delivered", el).classList.remove("hidden");
     $("#treeWrap", el).classList.add("singing");
@@ -1098,8 +1129,19 @@ function screen5(el) {
   };
 
   $("#sing", el).addEventListener("click", play);
+  // Nest Hub：おなじ 動画を YouTube アプリで ひらく → キャストボタンで Nest Hub へ
+  $("#singHub", el).addEventListener("click", () => {
+    sfx.pop();
+    $(".s5", el).classList.add("hub-on");
+    $("#hubNote", el).classList.remove("hidden");
+    $("#singDone", el).classList.remove("hidden");
+    $("#singDone", el).classList.add("btn-pulse");
+    if (video.id) window.open(`https://www.youtube.com/watch?v=${video.id}`, "_blank");
+  });
   $("#singDone", el).addEventListener("click", () => { sfx.correct(); finish(); });
   $("#ytDone", el).addEventListener("click", () => { sfx.correct(); finish(); });
+  kuroScene($(".s5", el), CONFIG.kuro.afterKey3, { doneLabel: "みんなで うたおう！", entrance: "soft" });
+
   return {
     cleanup: () => { alive = false; clearInterval(noteTimer); closeVideo(); },
     skip: () => finish()
@@ -1116,7 +1158,7 @@ function screen6(el) {
       <div class="col col-l">
         <div class="clear-title">ミッション<br>クリア！</div>
         <div class="clear-keys"><span>🔑</span><span>🔑</span><span>🔑</span></div>
-        <div class="end-santa">🎅</div>
+        <div class="end-santa">${santaImg("smile")}</div>
       </div>
       <div class="col col-r">
       <div class="end-msg">${nl2br(CONFIG.ending.message)}</div>
@@ -1277,7 +1319,7 @@ function showResume() {
   overlayEl.className = "show";
   overlayEl.innerHTML = `
     <div class="resume-card">
-      <div class="resume-emoji">🎅</div>
+      <div class="resume-emoji">${santaImg("smile", "resume-santa")}</div>
       <div>ミッションの つづきから はじめるよ！</div>
       <button class="btn btn-green btn-xl btn-pulse" id="resumeBtn">▶ つづきから</button>
     </div>`;
