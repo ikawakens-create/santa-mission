@@ -161,20 +161,12 @@ async function openPanel() {
       </section>
 
       <section class="a-sec">
-        <h3>5. 完成図エディタ</h3>
-        <p class="a-note">実物のピース5個で先に組んでから、その形をなぞってください。マスをタップでON/OFF。</p>
-        <div class="a-row">
-          <button class="a-btn" data-size="8x6">8×6</button>
-          <button class="a-btn" data-size="6x6">6×6</button>
-          <span id="aCellCount" class="a-note"></span>
+        <h3>5. つみきの かたち（確認用）</h3>
+        <p class="a-note">ウボンゴのカード52・60（ヘビのマーク）の形です。アプリはこの枠を子どもに見せます。形を変えるときは config.js の key2.teams と key2.finalShape を書きかえます。</p>
+        <div class="a-shapes">
+          ${["red", "blue"].map(id => `<div class="a-shape"><div>${esc(CONFIG.key2.teams[id].label)}</div>${miniGrid(CONFIG.key2.teams[id].shape)}</div>`).join("")}
+          <div class="a-shape"><div>さいごの もんだい</div>${miniGrid(CONFIG.key2.finalShape)}</div>
         </div>
-        <div class="a-editor" id="aEditor"></div>
-        <div class="a-row">
-          <button class="a-btn" id="aClearSil">全部けす</button>
-          <button class="a-btn a-primary" id="aSaveSil">完成図を保存</button>
-          <button class="a-btn" id="aLetter">📄 こびとの手紙を表示・印刷</button>
-        </div>
-        <p class="a-note">手紙は、保存した完成図で作られます。印刷して、積木と一緒に箱に入れてください。</p>
       </section>
       <section class="a-sec">
         <h3>6. こびとの こえ（録音）</h3>
@@ -185,7 +177,8 @@ async function openPanel() {
 
       <section class="a-sec">
         <h3>7. まちがいさがしの しゃしん</h3>
-        <p class="a-note">「もとの写真」と、Gemini などで1か所だけ変えた「いたずら写真」をセットで登録します。
+        <p class="a-note">「もとの写真」と、Gemini などで1か所だけ変えた「いたずら写真」をセットで登録します。1もんめから順に出ます。<br>
+        <b>しゅるい</b>：「おへや」＝本物にタッチしに行く／「しゃしんだけ」＝指でさして答える（幼稚園など）。<b>こたえる子</b>：だれが答えるか（「じゅんばん」なら名前の順）。<br>
         <b>5組</b>登録すると5人全員に順番が回ります（3〜5組）。このスマホの中だけに保存され、公開されません。</p>
         <div id="aDiff"></div>
       </section>
@@ -207,15 +200,12 @@ async function openPanel() {
 
   const changed = { names: false, sil: false };
   const status = async () => {
-    const sil = store.load("silhouette", null);
-    const hasSil = !!(sil && sil.rows && sil.rows.some(r => r.includes("1")));
     const vid = store.load("songVideo", null);
     let diffN = 0, kobN = 0;
     for (let i = 1; i <= 5; i++) if ((await store.getBlob(`diff-edit-${i}`)) && (await store.getBlob(`diff-orig-${i}`))) diffN++;
     for (const k of KOBITO_KEYS) if (await store.getBlob(`kobito-${k}`)) kobN++;
     if (!$("#aStatus")) return;
     $("#aStatus").innerHTML = `
-      <span class="badge ${hasSil ? "ok" : "ng"}">完成図：${hasSil ? "あり" : "なし"}</span>
       <span class="badge ${diffN >= 3 ? "ok" : "ng"}">まちがいさがし：${diffN}組</span>
       <span class="badge ${kobN === KOBITO_KEYS.length ? "ok" : ""}">こびとの声：${kobN}/${KOBITO_KEYS.length}</span>
       <span class="badge ok">歌の動画：${esc(vid && vid.id ? (vid.title || "設定ずみ") : CONFIG.song.songTitle)}</span>
@@ -273,43 +263,17 @@ async function openPanel() {
   // 6. こびとの こえ
   renderKobito(status);
   // 7. まちがいさがし
-  renderDiff(status);
+  renderDiff(status, api);
 
-  // 5. 完成図エディタ
-  const saved = store.load("silhouette", null);
-  let grid = saved && saved.rows ? saved.rows.map(r => r.split("").map(c => c === "1")) : makeGrid(8, 6);
-  const renderEditor = () => {
-    const cols = grid[0].length;
-    const ed = $("#aEditor");
-    ed.style.setProperty("--cols", cols);
-    ed.innerHTML = grid.map((row, y) => row.map((on, x) => `<button class="a-cell ${on ? "on" : ""}" data-x="${x}" data-y="${y}"></button>`).join("")).join("");
-    const count = grid.flat().filter(Boolean).length;
-    $("#aCellCount").textContent = `ぬったマス：${count}`;
-  };
-  renderEditor();
-  $("#aEditor").addEventListener("click", e => {
-    const c = e.target.closest(".a-cell"); if (!c) return;
-    const x = +c.dataset.x, y = +c.dataset.y;
-    grid[y][x] = !grid[y][x];
-    renderEditor();
-  });
-  root().querySelectorAll("[data-size]").forEach(b => b.onclick = () => {
-    const [w, h] = b.dataset.size.split("x").map(Number);
-    if (grid.flat().some(Boolean) && !confirm("サイズを変えると今の図は消えます。よろしいですか？")) return;
-    grid = makeGrid(w, h); renderEditor();
-  });
-  $("#aClearSil").onclick = () => { grid = makeGrid(grid[0].length, grid.length); renderEditor(); };
-  $("#aLetter").onclick = () => showLetter(api.getSilhouette().rows);
-  $("#aSaveSil").onclick = () => {
-    store.save("silhouette", { rows: grid.map(r => r.map(v => (v ? "1" : "0")).join("")) });
-    changed.sil = true;
-    toast("完成図を保存しました"); status();
-  };
 }
 
 // ---------- 6. こびとの こえ ----------
-const KOBITO_KEYS = ["scan", "ok", "key"];
-const KOBITO_WHEN = { scan: "スキャンが はじまったとき", ok: "つみきが できたとき", key: "カギを はこんで くるとき" };
+const KOBITO_KEYS = ["scan", "teamOk", "bag", "hint", "ok", "key"];
+const KOBITO_WHEN = { scan: "スキャンが はじまったとき（毎回）", teamOk: "チームの かたちが できたとき", bag: "2チームとも できたとき", hint: "さいごの もんだいで 3分たったとき", ok: "さいごの もんだいが できたとき", key: "カギを はこんで くるとき" };
+function miniGrid(rows) {
+  const cols = Math.max(...rows.map(r => r.length));
+  return `<div class="a-mini" style="grid-template-columns:repeat(${cols},14px)">${rows.map(r => r.padEnd(cols, "0").split("").map(c => `<i class="${c === "1" ? "on" : ""}"></i>`).join("")).join("")}</div>`;
+}
 let rec = null;
 function stopRec() {
   if (rec) { try { rec.mr.state !== "inactive" && rec.mr.stop(); } catch (e) {} try { rec.stream.getTracks().forEach(t => t.stop()); } catch (e) {} rec = null; }
@@ -379,9 +343,11 @@ async function shrinkImage(file) {
     return await new Promise(res => cv.toBlob(b => res(b || file), "image/jpeg", 0.86));
   } finally { URL.revokeObjectURL(url); }
 }
-async function renderDiff(status) {
+async function renderDiff(status, api) {
   const host = $("#aDiff"); if (!host) return;
   const thumbs = [];
+  const meta = store.load("diffMeta", {}) || {};
+  const names = api.getNames();
   let html = "";
   for (let i = 1; i <= 5; i++) {
     const o = await store.getBlob(`diff-orig-${i}`), d = await store.getBlob(`diff-edit-${i}`);
@@ -394,55 +360,48 @@ async function renderDiff(status) {
         <span class="a-diff-arrow">→</span>
         <label class="a-diff-slot edit">${du ? `<img src="${du}">` : "＋ いたずら写真"}<input type="file" accept="image/*" data-up="edit-${i}" hidden></label>
         <button class="a-btn a-danger a-small" data-ddel="${i}" ${o || d ? "" : "disabled"}>消す</button>
+      </div>
+      <div class="a-diff-meta">
+        <label>しゅるい <select data-mtype="${i}">
+          <option value="room" ${meta[i]?.type !== "photo" ? "selected" : ""}>おへや（本物にタッチ）</option>
+          <option value="photo" ${meta[i]?.type === "photo" ? "selected" : ""}>しゃしんだけ（指でさす）</option>
+        </select></label>
+        <label>こたえる子 <select data-mwho="${i}">
+          <option value="" ${Number.isInteger(meta[i]?.who) ? "" : "selected"}>じゅんばん</option>
+          ${names.map((n, k) => `<option value="${k}" ${meta[i]?.who === k ? "selected" : ""}>${esc(n)}</option>`).join("")}
+        </select></label>
       </div>`;
   }
   host.innerHTML = html;
   host.querySelectorAll("img").forEach(im => im.onload = () => {});
   host.onchange = async e => {
+    const sel = e.target.closest("select[data-mtype], select[data-mwho]");
+    if (sel) {
+      const m = store.load("diffMeta", {}) || {};
+      const k = sel.dataset.mtype || sel.dataset.mwho;
+      m[k] = m[k] || {};
+      if (sel.dataset.mtype) m[k].type = sel.value;
+      else m[k].who = sel.value === "" ? null : Number(sel.value);
+      store.save("diffMeta", m);
+      toast("保存しました");
+      return;
+    }
     const inp = e.target.closest("input[data-up]"); if (!inp || !inp.files[0]) return;
     const blob = await shrinkImage(inp.files[0]);
     await store.saveBlob(`diff-${inp.dataset.up}`, blob);
     thumbs.forEach(u => URL.revokeObjectURL(u));
-    toast("写真を保存しました"); renderDiff(status); status();
+    toast("写真を保存しました"); renderDiff(status, api); status();
   };
   host.onclick = async e => {
     const b = e.target.closest("[data-ddel]"); if (!b) return;
     if (!confirm(`${b.dataset.ddel}もんめの写真を消しますか？`)) return;
     await store.deleteBlob(`diff-orig-${b.dataset.ddel}`); await store.deleteBlob(`diff-edit-${b.dataset.ddel}`);
     thumbs.forEach(u => URL.revokeObjectURL(u));
-    renderDiff(status); status();
+    const m = store.load("diffMeta", {}) || {}; delete m[b.dataset.ddel]; store.save("diffMeta", m);
+    renderDiff(status, api); status();
   };
 }
 
-// ---------- こびとの てがみ（いんさつ用） ----------
-function showLetter(rows) {
-  document.getElementById("kobitoLetter")?.remove();
-  const cols = Math.max(...rows.map(r => r.length));
-  const cells = rows.map(r => r.padEnd(cols, "0").split("").map(c => `<i class="${c === "1" ? "on" : ""}"></i>`).join("")).join("");
-  const d = document.createElement("div");
-  d.id = "kobitoLetter";
-  d.innerHTML = `
-    <div class="kl-bar"><button id="klPrint">🖨 印刷する</button><button id="klClose">閉じる</button></div>
-    <div class="kl-paper">
-      <div class="kl-head">👣 こびとの くにからの てがみ 👣</div>
-      <div class="kl-body">
-        おてつだいたいの みんなへ<br><br>
-        ぼくたちは こびと。<b>ちいさすぎて みえない</b>けど、ここに いるよ！<br>
-        うんどうかいの「きょじんの つみき」、みてたよ〜！<br>
-        こんどは <b>こびとの つみき</b>に ちょうせんしてね。<br><br>
-        はこの なかの つみきを <b>ぜんぶ</b> つかって、<br>
-        この かたちを みんなで つくってね！
-      </div>
-      <div class="kl-grid" style="grid-template-columns: repeat(${cols}, 1fr)">${cells}</div>
-      <div class="kl-body">できたら スマホの「かたちが できた！」を おして、<br>ぼくたちに みせてね！</div>
-      <div class="kl-from">こびとより <span>🍄🌱👣</span></div>
-    </div>`;
-  document.body.appendChild(d);
-  d.querySelector("#klClose").onclick = () => d.remove();
-  d.querySelector("#klPrint").onclick = () => window.print();
-}
-
-function makeGrid(w, h) { return Array.from({ length: h }, () => Array(w).fill(false)); }
 
 function toast(msg) {
   const t = document.createElement("div");

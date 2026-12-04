@@ -3,7 +3,7 @@
 //  ★ config.js やコードを変えたら、CACHE_VERSION を1つ上げてデプロイ ★
 //  （ぜんぶの ファイルが この ばんごうで いっしょに 入れかわる）
 // =============================================================
-const CACHE_VERSION = "v15";
+const CACHE_VERSION = "v19";
 const CACHE_NAME = `santa-mission-${CACHE_VERSION}`;
 
 const ASSETS = [
@@ -24,7 +24,8 @@ const ASSETS = [
   "./assets/kuro-naki.png",
   "./assets/santa-smile.png",
   "./assets/santa-komari.png",
-  "./assets/kobito-village.jpg"
+  "./assets/kobito-village.jpg",
+  "./assets/key2-box.jpg"
 ];
 
 self.addEventListener("install", event => {
