@@ -1068,10 +1068,14 @@ function screen4(el) {
     phase = "play";
     const p = pairs[qi];
     resetZoom();
-    $("#imgOrig", el).src = p.orig;
-    const ed = $("#imgEdit", el);
+    const og = $("#imgOrig", el), ed = $("#imgEdit", el);
+    og.style.visibility = "hidden";
+    ed.style.transition = "none";
     ed.classList.remove("fade");
     ed.src = p.edit;
+    og.src = p.orig;
+    void ed.offsetWidth;
+    ed.style.transition = "";
     $("#dpOk", el).classList.add("hidden");
     $("#dHint", el).classList.add("hidden");
     $("#dNext", el).classList.add("hidden");
@@ -1104,6 +1108,7 @@ function screen4(el) {
     $("#dFound", el).disabled = true;
     resetZoom();
     // いたずらが ふわっと きえて、もとの しゃしんに もどる
+    $("#imgOrig", el).style.visibility = "visible";
     $("#imgEdit", el).classList.add("fade");
     const ok = $("#dpOk", el);
     ok.classList.remove("hidden"); ok.classList.add("pop-in");
@@ -1148,6 +1153,7 @@ function screen4(el) {
     if (!alive) return;
     if (demo) { $("#dNoPhoto", el).classList.remove("hidden"); return; }
     // はじまる まえは 1もんめの しゃしんを みせておく
+    $("#imgOrig", el).style.visibility = "hidden";
     $("#imgOrig", el).src = pairs[0].orig;
     $("#imgEdit", el).src = pairs[0].edit;
     return kuroScene($(".s4", el), CONFIG.kuro.afterKey2, { doneLabel: "まちがいさがしを する！" });

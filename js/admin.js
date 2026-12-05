@@ -269,7 +269,7 @@ async function openPanel() {
 
 // ---------- 6. こびとの こえ ----------
 const KOBITO_KEYS = ["scan", "teamOk", "bag", "hint", "ok", "key"];
-const KOBITO_WHEN = { scan: "スキャンが はじまったとき（毎回）", teamOk: "チームの かたちが できたとき", bag: "2チームとも できたとき", hint: "さいごの もんだいで 3分たったとき", ok: "さいごの もんだいが できたとき", key: "カギを はこんで くるとき" };
+const KOBITO_WHEN = { scan: "スキャンが はじまったとき（毎回）", teamOk: "チームの かたちが できたとき", bag: "2チームとも できたとき", hint: "さいごの もんだいで 1分たったとき", ok: "さいごの もんだいが できたとき", key: "カギを はこんで くるとき" };
 function miniGrid(rows) {
   const cols = Math.max(...rows.map(r => r.length));
   return `<div class="a-mini" style="grid-template-columns:repeat(${cols},14px)">${rows.map(r => r.padEnd(cols, "0").split("").map(c => `<i class="${c === "1" ? "on" : ""}"></i>`).join("")).join("")}</div>`;
